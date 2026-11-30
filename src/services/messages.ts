@@ -26,36 +26,56 @@ export async function sendMessage(
   return data
 }
 
-export async function markMessagesRead(matchId: string, userId: string) {
-  await sb()
-    .from('messages')
-    .update({ read_at: new Date().toISOString() })
-    .eq('match_id', matchId)
-    .neq('sender_id', userId)
-    .is('read_at', null)
-}
-
-// Marks the other person's messages as read. Prefers the `mark_messages_read`
-// database function (see supabase-migration-chat-read-receipts.sql) because it
-// can only touch read_at on messages the caller received. If that migration has
-// not been applied yet it falls back to a direct update, which works only where
-// the table already allows it. Returns false when nothing could be saved, so
-// the caller never shows a "Read" state that is not stored.
+// Marks the other person's messages in ONE conversation as read, and says truthfully whether
+// anything was stored, so the caller never shows a "Read" state (or drops the badge) that the
+// database did not keep.
+//
+// Uses the `mark_messages_read` database function (supabase-migration-chat-read-receipts.sql):
+// it can only set read_at on messages the caller received, in their own active conversation.
+// If that function is not installed, a direct update is tried and its rows are COUNTED: with no
+// UPDATE policy on messages (production on 2026-11-30), RLS filters it to 0 rows without an
+// error, and that used to be reported as success, which is why the badge came back on refresh.
 export async function markConversationRead(
   matchId: string,
   userId: string,
 ): Promise<boolean> {
   const supabase = sb()
-  const { error } = await supabase.rpc('mark_messages_read', {
+  const { data, error } = await supabase.rpc('mark_messages_read', {
     p_match_id: matchId,
   })
-  if (!error) return true
+  if (!error) return typeof data === 'number' && data > 0
 
-  const { error: updateError } = await supabase
+  const { data: updated, error: updateError } = await supabase
     .from('messages')
     .update({ read_at: new Date().toISOString() })
     .eq('match_id', matchId)
     .neq('sender_id', userId)
     .is('read_at', null)
-  return !updateError
+    .select('id')
+  return !updateError && (updated?.length ?? 0) > 0
+}
+
+// The ONE counting rule for unread chat messages, shared by the navigation badge and the inbox:
+// messages from the other person, not yet read, in conversations this member BELONGS TO that are
+// still active (status 'matched'). Scoping by the member's own matches matters: the messages
+// SELECT policy also lets admins with messages:manage read every conversation, and those must
+// never count as this member's unread messages.
+export async function countUnreadMessages(userId: string): Promise<number> {
+  const supabase = sb()
+  const { data: matches, error } = await supabase
+    .from('matches')
+    .select('id')
+    .or(`user1_id.eq.${userId},user2_id.eq.${userId}`)
+    .eq('status', 'matched')
+  if (error) throw error
+  const ids = (matches ?? []).map((m) => m.id as string)
+  if (ids.length === 0) return 0
+  const { count, error: countError } = await supabase
+    .from('messages')
+    .select('id', { count: 'exact', head: true })
+    .in('match_id', ids)
+    .neq('sender_id', userId)
+    .is('read_at', null)
+  if (countError) throw countError
+  return count ?? 0
 }

@@ -184,7 +184,7 @@ test('server refusals map to accurate reasons', async () => {
   assert.deepEqual([r.reason, r.status], ['register_failed', 500])
   assert.equal(
     activationMessage(r),
-    'Unable to register this device. Please retry.',
+    'Food4Love could not save this device just now. Try again in a moment.',
   )
   const net = await runActivation(
     fakes({
@@ -251,11 +251,15 @@ test('wiring: button released before the refresh; automatic recovery only for th
     hook.indexOf('const turnOn = async'),
   )
   assert.match(turnOn, /await enablePush\(id, setBusyStage\)/)
-  assert.match(
-    turnOn,
-    /finally \{[\s\S]*setBusy\(false\)[\s\S]*void refreshLocal\(\)/,
+  assert.match(turnOn, /finally \{\s*release\(\)/)
+  // released synchronously through the ref guard; the refresh runs in the background
+  const release = hook.slice(
+    hook.indexOf('const release = () =>'),
+    hook.indexOf('const settle = '),
   )
-  assert.doesNotMatch(turnOn, /await refreshLocal|await reloadDevices/)
+  assert.match(release, /busyRef\.current = false[\s\S]*setBusy\(false\)/)
+  assert.match(release, /void refreshLocal\(\)/)
+  assert.doesNotMatch(release, /await refreshLocal|await reloadDevices/)
   assert.match(hook, /PUSH_REGISTERED_EVENT/)
   const client = read('src/lib/push/client.ts')
   const resync = client.slice(
@@ -371,7 +375,7 @@ test('a synchronously throwing browser API rejects (enablePush turns it into a r
   const client = read('src/lib/push/client.ts')
   assert.match(
     client,
-    /runActivation\(activationDeps\(userId, onStage\)\)\.catch\(/,
+    /runActivation\(activationDeps\(userId, stage\)\)\.catch\(/,
   )
 })
 
@@ -379,7 +383,7 @@ test('one attempt at a time; expected account sent; button bound to busy', () =>
   const client = read('src/lib/push/client.ts')
   assert.match(
     client,
-    /if \(attempt\) return \{ ok: false, reason: 'in_progress' \}/,
+    /if \(attempt\) \{[\s\S]{0,120}return \{ ok: false, reason: 'in_progress' \}/,
   )
   assert.match(client, /finally \{\n\s*attempt = null/)
   assert.match(client, /expectedUserId,\n/)
@@ -395,7 +399,9 @@ test('one attempt at a time; expected account sent; button bound to busy', () =>
     /sendToServer\(subscription, userId, controller\.signal\)/,
   )
   const ui = read('src/components/notifications/PushNotificationSettings.tsx')
-  assert.match(ui, /disabled=\{push\.busy\}/)
+  assert.match(ui, /busy=\{push\.busy\}/)
+  const panel = read('src/components/notifications/PushDevicePanel.tsx')
+  assert.match(panel, /disabled=\{busy\}/)
 })
 
 // ---- waiting time ----

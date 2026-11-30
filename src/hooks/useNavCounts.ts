@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { getMyBookings } from '@/services/bookings'
 import { getMatchRequests } from '@/services/cookRequests'
+import { countUnreadMessages } from '@/services/messages'
 import {
   countNewMatches,
   countPendingBookings,
@@ -35,17 +36,9 @@ export function useNavCounts(): NavCounts {
     queryKey: ['matches', 'nav-unread-messages', userId],
     enabled: !!userId,
     staleTime: 15_000,
-    queryFn: async () => {
-      // Messages sent TO this member that they have not read. RLS returns only messages of
-      // conversations this member belongs to; their own messages are excluded explicitly.
-      const { count, error } = await createClient()
-        .from('messages')
-        .select('id', { count: 'exact', head: true })
-        .neq('sender_id', userId!)
-        .is('read_at', null)
-      if (error) throw error
-      return count ?? 0
-    },
+    // Same rule as the chat inbox: unread messages from the other person, in this member's OWN
+    // active conversations only (an admin's moderation access never inflates their badge).
+    queryFn: () => countUnreadMessages(userId!),
   })
 
   const newMatches = useQuery({
