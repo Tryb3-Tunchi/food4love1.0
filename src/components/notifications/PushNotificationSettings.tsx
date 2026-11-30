@@ -1,15 +1,24 @@
 'use client'
 
 import * as Switch from '@radix-ui/react-switch'
-import { activationMessage } from '@/lib/push/activation'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { deviceKind, deviceView } from '@/lib/push/activationView'
+import { readEnvironment } from '@/lib/push/client'
+import { platformFromUserAgent } from '@/lib/push/support'
 import toast from 'react-hot-toast'
-import { BellRing, Laptop, Smartphone, Trash2 } from 'lucide-react'
+import {
+  BellOff,
+  BellRing,
+  CheckCircle2,
+  Laptop,
+  Loader2,
+  Smartphone,
+  Trash2,
+} from 'lucide-react'
 import { updateProfile } from '@/services/profiles'
 import { DEFAULT_NOTIFICATION_PREFERENCES } from '@/services/notifications'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { usePushNotifications } from '@/hooks/usePushNotifications'
-import { PUSH_SUPPORT_MESSAGE } from '@/lib/push/support'
 import { PushDiagnosticsPanel } from '@/components/notifications/PushDiagnosticsPanel'
 import type { PushPreferences } from '@/types/db'
 
@@ -62,8 +71,33 @@ function lastDelivered(value: string | null) {
 export function PushNotificationSettings() {
   const profile = useAuthStore((state) => state.profile)
   const updateStore = useAuthStore((state) => state.updateProfile)
-  const push = usePushNotifications()
+  // set below, once the preference helpers exist (hooks must run before the early return)
+  const onEnabled = useRef<() => void>(() => undefined)
+  const push = usePushNotifications({ onEnabled: () => onEnabled.current() })
   const [saving, setSaving] = useState<string | null>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const view = deviceView({
+    support: push.support,
+    enrolledKnown: push.enrolledKnown,
+    enrolled: push.enrolled,
+    onHere: push.onHere,
+    busy: push.busy,
+    busyStage: push.busyStage,
+    permission: push.permission,
+    lastFailure: push.lastFailure,
+    device:
+      typeof window === 'undefined'
+        ? 'computer'
+        : deviceKind(
+            platformFromUserAgent(readEnvironment()),
+            readEnvironment().standalone,
+          ),
+  })
+  // Instructions and errors stay on screen: bring them into view above the bottom navigation.
+  useEffect(() => {
+    if (view.important)
+      panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [view.important, view.state])
 
   if (!profile) return null
   const preferences = {
@@ -92,20 +126,13 @@ export function PushNotificationSettings() {
     }
   }
 
-  const turnOn = async () => {
-    const result = await push.turnOn()
-    if (result.ok) {
-      toast.success('Notifications are on for this device')
-      if (!allowed) await savePush('enabled', true)
-      return
-    }
-    if (result.reason === 'in_progress') return // the first tap is still running
-    toast.error(
-      result.reason === 'denied'
-        ? PUSH_SUPPORT_MESSAGE.denied
-        : activationMessage(result),
-    )
+  onEnabled.current = () => {
+    toast.success('Notifications are on for this device')
+    if (!allowed) void savePush('enabled', true)
   }
+
+  // failures are shown in the panel itself (see deviceView), not only as a passing toast
+  const turnOn = () => void push.turnOn()
 
   const sendTest = async () => {
     const error = await push.sendTest()
@@ -116,7 +143,6 @@ export function PushNotificationSettings() {
       )
   }
 
-  const support = push.support
   return (
     <section
       aria-labelledby="push-settings-title"
@@ -140,57 +166,107 @@ export function PushNotificationSettings() {
         </p>
       </div>
 
-      {/* this device */}
-      <div className="px-5 pb-4">
-        {support === 'checking' ? (
+      {/* this device: one plain-language state at a time (see activationView.ts) */}
+      <div
+        ref={panelRef}
+        className="scroll-mb-40 px-5 pb-4"
+        aria-live="polite"
+        data-state={view.state}
+      >
+        {view.state === 'checking' ? (
           <p className="text-xs text-[var(--text-3)]" role="status">
-            Checking this device…
+            {view.title}
           </p>
-        ) : !push.onHere && push.enrolledKnown && !push.enrolled ? (
-          <p className="rounded-xl bg-[var(--bg-2)] p-3 text-xs leading-5 text-[var(--text-2)]">
-            Push notifications are being tested with a small group of members
-            first. You will still see every update in the app.
-          </p>
-        ) : support !== 'supported' ? (
-          <p className="rounded-xl bg-[var(--bg-2)] p-3 text-xs leading-5 text-[var(--text-2)]">
-            {PUSH_SUPPORT_MESSAGE[support]}
-          </p>
-        ) : push.onHere ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--success)]">
-              On for this device
-            </span>
-            <button
-              type="button"
-              onClick={() => void sendTest()}
-              disabled={push.busy}
-              className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-50"
-            >
-              Send a test
-            </button>
-            <button
-              type="button"
-              onClick={() => void push.turnOff()}
-              disabled={push.busy}
-              className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--text-2)] hover:bg-[var(--bg-2)] disabled:opacity-50"
-            >
-              Turn off on this device
-            </button>
-          </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => void turnOn()}
-            disabled={push.busy}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+          <div
+            className={
+              view.state === 'blocked' || view.state === 'failed'
+                ? 'space-y-3 rounded-xl border border-[var(--warning,#d97706)] bg-[var(--bg-2)] p-4'
+                : view.state === 'enabled'
+                  ? 'space-y-3'
+                  : 'space-y-3 rounded-xl bg-[var(--bg-2)] p-4'
+            }
+            role={
+              view.state === 'failed' || view.state === 'blocked'
+                ? 'alert'
+                : 'status'
+            }
           >
-            <BellRing className="h-4 w-4" aria-hidden="true" />
-            {push.busy
-              ? push.busyStage === 'permission'
-                ? 'Waiting for your answer…'
-                : 'Turning on…'
-              : 'Turn on notifications on this device'}
-          </button>
+            <div className="flex items-start gap-2">
+              {view.state === 'waiting' || view.state === 'setting_up' ? (
+                <Loader2
+                  className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+              ) : view.state === 'enabled' ? (
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
+                  aria-hidden="true"
+                />
+              ) : view.state === 'blocked' || view.state === 'failed' ? (
+                <BellOff
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning,#d97706)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <BellRing
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-[var(--text-1)]">
+                  {view.title}
+                </p>
+                {view.body && (
+                  <p className="mt-1 text-xs leading-5 text-[var(--text-2)]">
+                    {view.body}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {view.guide && (
+              <ol className="ml-6 list-decimal space-y-1.5 text-sm leading-5 text-[var(--text-1)]">
+                {view.guide.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            )}
+
+            {view.action && (
+              <button
+                type="button"
+                onClick={turnOn}
+                disabled={push.busy}
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto"
+              >
+                <BellRing className="h-4 w-4" aria-hidden="true" />
+                {view.actionLabel}
+              </button>
+            )}
+
+            {view.state === 'enabled' && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void sendTest()}
+                  disabled={push.busy}
+                  className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-50"
+                >
+                  Send a test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void push.turnOff()}
+                  disabled={push.busy}
+                  className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--text-2)] hover:bg-[var(--bg-2)] disabled:opacity-50"
+                >
+                  Turn off on this device
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 

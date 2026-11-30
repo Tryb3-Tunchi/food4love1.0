@@ -17,6 +17,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (p) => readFileSync(join(root, p), 'utf8')
 const T = {
   permission: 40,
+  permission_hint: 1000,
   service_worker: 40,
   subscription: 40,
   server: 40,
@@ -110,7 +111,8 @@ test('denied / dismissed are reported without subscribing', async () => {
   assert.equal(r.reason, 'denied')
   const { deps, calls } = fakes({ requestPermission: async () => 'default' })
   r = await runActivation(deps, T)
-  assert.equal(r.reason, 'dismissed')
+  // answered instantly = no prompt was shown (see push-permission.test.mjs for a real dismissal)
+  assert.equal(r.reason, 'no_prompt')
   assert.equal(calls.subscribe, 0)
 })
 
@@ -243,11 +245,12 @@ test('a subscription made for another key is replaced, not reused', async () => 
 
 test('wiring: button released before the refresh; automatic recovery only for the same account', () => {
   const hook = read('src/hooks/usePushNotifications.ts')
+  // the tap and the automatic resume share one runner
   const turnOn = hook.slice(
+    hook.indexOf('const run = async'),
     hook.indexOf('const turnOn = async'),
-    hook.indexOf('const turnOff'),
   )
-  assert.match(turnOn, /return await enablePush\(userId, setBusyStage\)/)
+  assert.match(turnOn, /await enablePush\(id, setBusyStage\)/)
   assert.match(
     turnOn,
     /finally \{[\s\S]*setBusy\(false\)[\s\S]*void refreshLocal\(\)/,
@@ -436,7 +439,7 @@ test('the button is told when it is waiting for the person vs setting up', async
 test('default limits: at most ~25 s after Allow, prompt keeps its own limit', async () => {
   const { ACTIVATION_TIMEOUTS } = await import('../src/lib/push/activation.ts')
   assert.equal(ACTIVATION_TIMEOUTS.after_permission, 25_000)
-  assert.ok(ACTIVATION_TIMEOUTS.permission >= 45_000)
+  assert.ok(ACTIVATION_TIMEOUTS.permission <= 30_000)
   for (const k of ['service_worker', 'subscription', 'server'])
     assert.ok(ACTIVATION_TIMEOUTS[k] <= ACTIVATION_TIMEOUTS.after_permission)
 })

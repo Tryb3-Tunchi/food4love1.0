@@ -13,6 +13,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import {
   ACTIVATION_TIMEOUTS,
   type ActivationResult,
+  type ActivationUiStage,
   RegisterError,
   runActivation,
 } from '@/lib/push/activation'
@@ -177,24 +178,60 @@ export type EnableResult = ActivationResult
 // the server refused or never received (for example while push was pilot-only), WITHOUT ever
 // registering a browser on behalf of an account that did not opt in on it.
 const PENDING_OWNER_KEY = 'food4love-push-pending-owner'
+
+// "This account tapped Enable on this device" (for 24 hours). Lets the app finish by itself when
+// the person allows notifications in the phone's settings and comes back, without asking again.
+// Only ever for the account that tapped; cleared on success, on turning off, and on account switch.
+const WANTS_KEY = 'food4love-push-wants-on'
+const WANTS_TTL_MS = 24 * 60 * 60 * 1000
+function rememberWantsOn(userId: string) {
+  store(WANTS_KEY, JSON.stringify({ userId, at: Date.now() }))
+}
+export function wantsPushFor(userId: string | null): boolean {
+  if (!userId) return false
+  try {
+    const raw = window.localStorage.getItem(WANTS_KEY)
+    if (!raw) return false
+    const value = JSON.parse(raw) as { userId?: unknown; at?: unknown }
+    return (
+      value.userId === userId &&
+      typeof value.at === 'number' &&
+      Date.now() - value.at < WANTS_TTL_MS
+    )
+  } catch {
+    return false
+  }
+}
+function wantsOwner(): string | null {
+  try {
+    const raw = window.localStorage.getItem(WANTS_KEY)
+    const value = raw ? (JSON.parse(raw) as { userId?: unknown }) : null
+    return typeof value?.userId === 'string' ? value.userId : null
+  } catch {
+    return null
+  }
+}
 export const PUSH_REGISTERED_EVENT = 'food4love:push-registered'
 
 function activationDeps(
   userId: string,
-  onStage?: (stage: 'permission' | 'setting_up') => void,
+  onStage?: (stage: ActivationUiStage) => void,
 ) {
   const key = base64UrlToUint8Array(VAPID_PUBLIC_KEY)
   return {
     keyStatus: pushKeyStatus,
     permissionState: () =>
       typeof Notification === 'undefined' ? null : Notification.permission,
-    requestPermission: () =>
-      // older Safari: callback form only
-      new Promise<string | undefined>((resolve) => {
-        const answer = Notification.requestPermission(resolve)
-        if (answer && typeof answer.then === 'function')
-          answer.then(resolve, () => resolve(undefined))
-      }),
+    // The Promise API (Chrome/Android, Firefox, Safari 15+ and iPhone home-screen apps). The
+    // deprecated callback is not used. A very old Safari returns no Promise: the answer is then
+    // read from Notification.permission, which runActivation watches while it waits.
+    requestPermission: (): Promise<string | undefined> => {
+      const answer = Notification.requestPermission() as
+        Promise<NotificationPermission> | undefined
+      return answer && typeof answer.then === 'function'
+        ? answer
+        : new Promise<undefined>(() => {})
+    },
     activeRegistration: () => registration(ACTIVATION_TIMEOUTS.service_worker),
     getSubscription: (reg: ServiceWorkerRegistration) =>
       reg.pushManager.getSubscription(),
@@ -213,6 +250,7 @@ function activationDeps(
       store(DEVICE_KEY, deviceId)
       store(OWNER_KEY, userId)
       store(PENDING_OWNER_KEY, null)
+      store(WANTS_KEY, null)
     },
     onLateSuccess: () => {
       try {
@@ -233,9 +271,10 @@ function activationDeps(
 let attempt: Promise<EnableResult> | null = null
 export async function enablePush(
   userId: string,
-  onStage?: (stage: 'permission' | 'setting_up') => void,
+  onStage?: (stage: ActivationUiStage) => void,
 ): Promise<EnableResult> {
   if (attempt) return { ok: false, reason: 'in_progress' }
+  rememberWantsOn(userId) // synchronous: the permission request below still counts as the tap
   attempt = runActivation(activationDeps(userId, onStage)).catch(
     (error: unknown): EnableResult => ({
       ok: false,
@@ -248,6 +287,23 @@ export async function enablePush(
   } finally {
     attempt = null
   }
+}
+
+// The person came back to Food4Love (from the phone's settings, another app, or a sign-in).
+// If THIS account asked for notifications on this device and permission is now granted, finish
+// setting up WITHOUT asking again. Returns null when there is nothing to resume. Never runs for an
+// account that did not tap Enable here, and the server still confirms before success is shown.
+export async function resumeIfOptedIn(
+  userId: string,
+): Promise<EnableResult | null> {
+  if (!wantsPushFor(userId)) return null
+  if (
+    typeof Notification === 'undefined' ||
+    Notification.permission !== 'granted'
+  )
+    return null
+  if (useAuthStore.getState().profile?.id !== userId) return null
+  return enablePush(userId)
 }
 
 // May this browser's existing subscription be (re)registered for userId without a tap?
@@ -304,6 +360,7 @@ export async function disablePush(): Promise<void> {
   store(DEVICE_KEY, null)
   store(OWNER_KEY, null)
   store(PENDING_OWNER_KEY, null)
+  store(WANTS_KEY, null)
   await clearRenewal()
 }
 
@@ -323,6 +380,9 @@ export async function dropSubscriptionIfNotOwnedBy(userId: string | null) {
   } catch {
     pending = null
   }
+  // another account's unfinished "Enable" never carries over to whoever signs in next
+  const wanted = wantsOwner()
+  if (wanted !== null && wanted !== userId) store(WANTS_KEY, null)
   const claimedBy = owner ?? pending
   if (claimedBy === null || claimedBy === userId) return
   const subscription = await browserSubscription().catch(() => null)
