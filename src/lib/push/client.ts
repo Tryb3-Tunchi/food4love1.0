@@ -17,6 +17,22 @@ import {
   RegisterError,
   runActivation,
 } from '@/lib/push/activation'
+import { readTrace, trace } from '@/lib/push/trace'
+
+function permissionNow(): string {
+  return typeof Notification === 'undefined'
+    ? 'unsupported'
+    : Notification.permission
+}
+export function describe(result: ActivationResult): string {
+  if (result.ok) return `ok${result.reusedSubscription ? ' (reused)' : ''}`
+  const parts: string[] = [result.reason]
+  if ('stage' in result) parts.push(`stage=${result.stage}`)
+  if ('status' in result && result.status) parts.push(`status=${result.status}`)
+  if ('detail' in result && result.detail) parts.push(result.detail)
+  if ('message' in result && result.message) parts.push(result.message)
+  return parts.join(' | ')
+}
 
 // The project's public key, chosen from the Supabase project this build talks to (see
 // publicKeys.ts). No Vercel setting is involved; an unknown project gets no key (fails closed).
@@ -187,6 +203,13 @@ const WANTS_TTL_MS = 24 * 60 * 60 * 1000
 function rememberWantsOn(userId: string) {
   store(WANTS_KEY, JSON.stringify({ userId, at: Date.now() }))
 }
+// The signed-in member opened the steps for allowing notifications (e.g. permission was already
+// blocked, so there was never an Enable tap): that is their own request, so coming back with
+// permission granted finishes setting up for THIS account without another tap.
+export function rememberOptIn(userId: string) {
+  trace('opt-in: opened the steps')
+  rememberWantsOn(userId)
+}
 export function wantsPushFor(userId: string | null): boolean {
   if (!userId) return false
   try {
@@ -251,6 +274,8 @@ function activationDeps(
       store(OWNER_KEY, userId)
       store(PENDING_OWNER_KEY, null)
       store(WANTS_KEY, null)
+      // just confirmed by the server: the daily "still in use" refresh is not due again yet
+      store(REFRESHED_KEY, String(Date.now()))
     },
     onLateSuccess: () => {
       try {
@@ -260,8 +285,24 @@ function activationDeps(
       }
     },
     onStage,
+    onPermissionWait: (stop: () => void) => {
+      stopPermissionWait = stop
+    },
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
   }
+}
+
+// "No box appeared?": end the open permission wait now instead of after the time limit. It never
+// asks again and never cancels the browser's own request, so a late "Allow" is still picked up
+// (permission watch while waiting, and the return / permission-change check afterwards).
+let stopPermissionWait: (() => void) | null = null
+export function stopWaitingForPermission(): boolean {
+  if (!stopPermissionWait) return false
+  trace('permission: stopped waiting', 'the person saw no box')
+  const stop = stopPermissionWait
+  stopPermissionWait = null
+  stop()
+  return true
 }
 
 // MUST be called straight from a click/tap handler: when permission is still needed,
@@ -273,19 +314,35 @@ export async function enablePush(
   userId: string,
   onStage?: (stage: ActivationUiStage) => void,
 ): Promise<EnableResult> {
-  if (attempt) return { ok: false, reason: 'in_progress' }
+  if (attempt) {
+    trace('enable: refused', 'another attempt is still running')
+    return { ok: false, reason: 'in_progress' }
+  }
+  const before = permissionNow()
   rememberWantsOn(userId) // synchronous: the permission request below still counts as the tap
-  attempt = runActivation(activationDeps(userId, onStage)).catch(
+  const stage = (s: ActivationUiStage) => {
+    trace(`stage: ${s}`, `permission=${permissionNow()}`)
+    onStage?.(s)
+  }
+  attempt = runActivation(activationDeps(userId, stage)).catch(
     (error: unknown): EnableResult => ({
       ok: false,
       reason: 'failed',
       message: error instanceof Error ? error.message : undefined,
     }),
   )
+  // logged only AFTER runActivation started, so the request still counts as the tap
+  trace('enable: start', `permission=${before}`)
   try {
-    return await attempt
+    const result = await attempt
+    trace(
+      'enable: result',
+      `${describe(result)} | permission=${permissionNow()}`,
+    )
+    return result
   } finally {
     attempt = null
+    stopPermissionWait = null
   }
 }
 
@@ -295,15 +352,17 @@ export async function enablePush(
 // account that did not tap Enable here, and the server still confirms before success is shown.
 export async function resumeIfOptedIn(
   userId: string,
+  onStage?: (stage: ActivationUiStage) => void,
 ): Promise<EnableResult | null> {
-  if (!wantsPushFor(userId)) return null
-  if (
-    typeof Notification === 'undefined' ||
-    Notification.permission !== 'granted'
+  const wants = wantsPushFor(userId)
+  const permission = permissionNow()
+  const sameAccount = useAuthStore.getState().profile?.id === userId
+  trace(
+    'resume: check',
+    `permission=${permission} wants=${wants} sameAccount=${sameAccount}`,
   )
-    return null
-  if (useAuthStore.getState().profile?.id !== userId) return null
-  return enablePush(userId)
+  if (!wants || permission !== 'granted' || !sameAccount) return null
+  return enablePush(userId, onStage)
 }
 
 // "Check again" after the person was sent to their phone settings. It only READS the permission:
@@ -325,6 +384,7 @@ export async function recheckPermission(
 ): Promise<RecheckOutcome> {
   if (typeof Notification === 'undefined') return { kind: 'unsupported' }
   const permission = Notification.permission
+  trace('recheck', `permission=${permission}`)
   if (permission === 'denied') return { kind: 'denied' }
   rememberWantsOn(userId) // finish by itself if it becomes allowed later
   if (permission !== 'granted') return { kind: 'still_default' }
@@ -351,6 +411,12 @@ function mayRecoverFor(userId: string) {
 // subscription; bounded by the same time limits as activation.
 export async function resyncThisDevice(userId: string): Promise<boolean> {
   if (pushKeyStatus() !== 'ok' || !mayRecoverFor(userId)) return false
+  // an activation in progress is already registering this subscription: never send it twice
+  if (attempt) {
+    trace('resync: skipped', 'activation in progress')
+    return false
+  }
+  trace('resync: start')
   if (
     typeof Notification === 'undefined' ||
     Notification.permission !== 'granted'
@@ -522,9 +588,120 @@ export async function refreshOwnDevice(userId: string | null): Promise<void> {
     const last = Number(window.localStorage.getItem(REFRESHED_KEY) ?? 0)
     // a never-completed activation is retried at every app start; an owned device once a day
     if (owned && Date.now() - last < 24 * 60 * 60 * 1000) return
+    trace('app start: refresh own device', `owned=${owned}`)
     if (await resyncThisDevice(userId))
       window.localStorage.setItem(REFRESHED_KEY, String(Date.now()))
   } catch {
     // best effort: the settings page still shows the device state
   }
+}
+
+// ---------------------------------------------------------------- device report
+// One block of text the member can copy from Settings and send to support. It holds every signal
+// needed to see which step of turning notifications on stops on a real phone. It never contains an
+// address, key, push endpoint, account id or message text (only the push service's host name).
+export interface DeviceReportContext {
+  panelState: string
+  lastFailure: string | null
+  enrolled: boolean | null
+  serverKnowsThisDevice: boolean | null
+  serverDeviceCount: number | null
+}
+export async function deviceReport(
+  userId: string | null,
+  context: DeviceReportContext,
+): Promise<string> {
+  const lines: string[] = []
+  const add = (label: string, value: unknown) =>
+    lines.push(`${label}: ${value === undefined ? 'n/a' : String(value)}`)
+  const settle = async <T>(p: Promise<T> | undefined, ms = 3000) =>
+    p === undefined
+      ? undefined
+      : Promise.race([
+          p.catch((e: unknown) => `error ${errorText(e)}`),
+          new Promise<string>((r) => setTimeout(() => r('timed out'), ms)),
+        ])
+  const env = readEnvironment()
+  add('Food4Love report', new Date().toISOString())
+  add('Build', process.env.NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA?.slice(0, 7))
+  add('Browser', env.userAgent)
+  add('Platform', platformFromUserAgent(env))
+  add('Installed app', env.standalone)
+  add('Support', detectPushSupport(env))
+  add('Visible', document.visibilityState)
+  add('Notification.permission', permissionNow())
+  const query = await settle(
+    navigator.permissions
+      ?.query({ name: 'notifications' as PermissionName })
+      .then((s) => s.state),
+  )
+  add('Permissions API', query)
+  add('App key', pushKeyStatus())
+  if ('serviceWorker' in navigator) {
+    add(
+      'Page controlled by worker',
+      Boolean(navigator.serviceWorker.controller),
+    )
+    const reg = (await settle(navigator.serviceWorker.getRegistration('/'))) as
+      ServiceWorkerRegistration | string | undefined
+    if (reg && typeof reg === 'object') {
+      add(
+        'Worker',
+        `active=${reg.active?.state ?? 'none'} waiting=${reg.waiting?.state ?? 'none'} installing=${reg.installing?.state ?? 'none'}`,
+      )
+      if (reg.pushManager) {
+        const key = base64UrlToUint8Array(VAPID_PUBLIC_KEY)
+        add(
+          'Push permission (push manager)',
+          await settle(
+            reg.pushManager.permissionState({
+              userVisibleOnly: true,
+              applicationServerKey: key,
+            }),
+          ),
+        )
+        const sub = await settle(reg.pushManager.getSubscription())
+        if (sub && typeof sub === 'object') {
+          add('Browser subscription', 'yes')
+          add('Push service', new URL(sub.endpoint).host)
+          add('Made for this app key', sameKey(sub, key))
+        } else add('Browser subscription', sub === null ? 'no' : sub)
+      }
+    } else add('Worker', reg ?? 'not registered')
+  } else add('Service worker', 'unsupported')
+  const mine = (v: string | null) =>
+    v === null ? 'none' : v === userId ? 'this account' : 'another account'
+  const local = (k: string) => {
+    try {
+      return window.localStorage.getItem(k)
+    } catch {
+      return null
+    }
+  }
+  add('Signed in', userId !== null)
+  add('Enable remembered for', mine(wantsOwner()))
+  add('Wants-on still valid', wantsPushFor(userId))
+  add('Device owner', mine(local(OWNER_KEY)))
+  add('Unfinished attempt by', mine(local(PENDING_OWNER_KEY)))
+  add('Device id stored', local(DEVICE_KEY) !== null)
+  add('Attempt running now', attempt !== null)
+  add('Renewal waiting', (await readRenewal()) !== null)
+  add(
+    'Last shown on this device',
+    (await lastPushShownOnThisDevice())?.at ?? 'never',
+  )
+  add('Server: enrolled', context.enrolled)
+  add('Server: knows this device', context.serverKnowsThisDevice)
+  add('Server: devices for account', context.serverDeviceCount)
+  add('Panel', context.panelState)
+  add('Last failure', context.lastFailure ?? 'none')
+  lines.push('--- steps (oldest first)')
+  for (const e of readTrace())
+    lines.push(
+      `${e.t.slice(11, 19)} ${e.step}${e.detail ? ` | ${e.detail}` : ''}`,
+    )
+  return lines.join('\n')
+}
+function errorText(e: unknown) {
+  return e instanceof Error ? `${e.name}: ${e.message}` : String(e)
 }

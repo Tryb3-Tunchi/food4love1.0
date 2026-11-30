@@ -438,3 +438,114 @@ test('first-time approval: one prompt, then the server confirms', async () => {
     }
   }
 })
+
+// ---- evidence and return-path fixes (2026-11-30) ----
+
+test('a refused subscribe keeps the browser reason (it used to be thrown away)', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  const realSubscribe = reg.pushManager.subscribe
+  reg.pushManager.subscribe = async () => {
+    const e = new Error('Registration failed - permission denied')
+    e.name = 'NotAllowedError'
+    throw e
+  }
+  try {
+    const r = await client.enablePush(A)
+    assert.equal(r.reason, 'subscribe_refused')
+    assert.match(r.detail, /^NotAllowedError: Registration failed/)
+    assert.equal(server.posts.length, 0)
+  } finally {
+    reg.pushManager.subscribe = realSubscribe
+  }
+})
+
+test('the activation log records each step without addresses or account ids', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  storage.delete('food4love-push-trace')
+  await client.enablePush(A)
+  const log = storage.get('food4love-push-trace')
+  assert.match(log, /enable: start/)
+  assert.match(log, /enable: result.*ok/)
+  assert.doesNotMatch(log, /fcm\.googleapis|https?:|00000000-0000-4000-8000/)
+})
+
+test('a re-sync never runs while an activation is registering the same browser', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  let release
+  server.reply = (body) =>
+    new Promise(
+      (r) => (release = () => r(Response.json({ id: 'device-renewed' }))),
+    )
+  const running = client.enablePush(A)
+  await new Promise((r) => setTimeout(r, 20)) // subscribed, waiting for the server
+  assert.equal(await client.resyncThisDevice(A), false, 'skipped')
+  release()
+  assert.equal((await running).ok, true)
+  assert.equal(server.posts.length, 1, 'one registration, not two')
+})
+
+test('permission already blocked: opening the steps is the opt-in, so the return finishes setup', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  assert.equal(client.wantsPushFor(A), false, 'no Enable tap yet')
+  client.rememberOptIn(A) // "How do I allow them?"
+  browser.permission = 'granted' // allowed in iPhone / Android settings
+  const r = await client.resumeIfOptedIn(A)
+  assert.equal(r.ok, true)
+  assert.equal(browser.prompts, 0)
+  assert.equal(server.posts.at(-1).expectedUserId, A)
+})
+
+test('a fresh registration counts as the daily refresh: no second send at the next app start', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  cacheStore.clear() // reset() falls back to its default renewal marker; this case has none
+  assert.equal((await client.enablePush(A)).ok, true)
+  await client.refreshOwnDevice(A)
+  assert.equal(server.posts.length, 1)
+})
+
+test('"No box appeared?": stops waiting at once, asks nothing more, and a later Allow still finishes', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  cacheStore.clear()
+  browser.permission = 'default'
+  NotificationFake.requestPermission = () => {
+    browser.prompts++
+    return new Promise(() => {}) // the Samsung case: no box, no answer
+  }
+  try {
+    const started = Date.now()
+    const running = client.enablePush(A)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(client.stopWaitingForPermission(), true)
+    const r = await running
+    assert.deepEqual([r.reason, r.stage], ['timeout', 'permission'])
+    assert.ok(Date.now() - started < 2_000, 'not the 15 s limit')
+    assert.equal(
+      client.stopWaitingForPermission(),
+      false,
+      'nothing left to stop',
+    )
+    assert.equal(browser.prompts, 1)
+    assert.equal(server.posts.length, 0)
+    // the person allows it later (box finally answered, or in settings): resumed, no new prompt
+    browser.permission = 'granted'
+    const later = await client.resumeIfOptedIn(A)
+    assert.equal(later.ok, true)
+    assert.equal(browser.prompts, 1)
+    assert.equal(server.posts.length, 1)
+  } finally {
+    NotificationFake.requestPermission = async () => {
+      browser.prompts++
+      return browser.permission
+    }
+  }
+})
+
+test('permission already denied: no waiting at all', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  const started = Date.now()
+  assert.equal((await client.enablePush(A)).reason, 'denied')
+  assert.ok(Date.now() - started < 200)
+  assert.equal(browser.prompts, 0)
+})

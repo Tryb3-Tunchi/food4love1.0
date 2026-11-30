@@ -1,30 +1,23 @@
 'use client'
 
 import * as Switch from '@radix-ui/react-switch'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   type DeviceAction,
+  browserFamily,
   deviceKind,
   deviceView,
 } from '@/lib/push/activationView'
 import { readEnvironment } from '@/lib/push/client'
 import { platformFromUserAgent } from '@/lib/push/support'
 import toast from 'react-hot-toast'
-import {
-  BellOff,
-  BellRing,
-  CheckCircle2,
-  Laptop,
-  Loader2,
-  RefreshCw,
-  Smartphone,
-  Trash2,
-} from 'lucide-react'
+import { BellRing, Laptop, Smartphone, Trash2 } from 'lucide-react'
 import { updateProfile } from '@/services/profiles'
 import { DEFAULT_NOTIFICATION_PREFERENCES } from '@/services/notifications'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { usePushNotifications } from '@/hooks/usePushNotifications'
 import { PushDiagnosticsPanel } from '@/components/notifications/PushDiagnosticsPanel'
+import { PushDevicePanel } from '@/components/notifications/PushDevicePanel'
 import type { PushPreferences } from '@/types/db'
 
 type PushKey = Exclude<keyof PushPreferences, 'enabled'>
@@ -80,8 +73,7 @@ export function PushNotificationSettings() {
   const onEnabled = useRef<() => void>(() => undefined)
   const push = usePushNotifications({ onEnabled: () => onEnabled.current() })
   const [saving, setSaving] = useState<string | null>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  const [showSteps, setShowSteps] = useState(false)
+  const env = typeof window === 'undefined' ? null : readEnvironment()
   const view = deviceView({
     support: push.support,
     enrolledKnown: push.enrolledKnown,
@@ -93,21 +85,14 @@ export function PushNotificationSettings() {
     permission: push.permission,
     lastFailure: push.lastFailure,
     recheck: push.recheckResult,
+    permissionFailures: push.permissionFailures,
     shownHere: push.shownHere,
-    mayAskAgain: push.mayAskAgain,
-    device:
-      typeof window === 'undefined'
-        ? 'computer'
-        : deviceKind(
-            platformFromUserAgent(readEnvironment()),
-            readEnvironment().standalone,
-          ),
+    device: env
+      ? deviceKind(platformFromUserAgent(env), env.standalone)
+      : 'computer',
+    browser: env ? browserFamily(env.userAgent) : 'other',
+    site: typeof window === 'undefined' ? 'Food4Love' : window.location.host,
   })
-  // Instructions and errors stay on screen: bring them into view above the bottom navigation.
-  useEffect(() => {
-    if (view.important)
-      panelRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-  }, [view.important, view.state])
 
   if (!profile) return null
   const preferences = {
@@ -137,26 +122,37 @@ export function PushNotificationSettings() {
   }
 
   onEnabled.current = () => {
-    toast.success('Notifications are set up on this device')
+    toast.success('Enabled on this device')
     if (!allowed) void savePush('enabled', true)
   }
 
-  // Each action does its own thing (failures stay in the panel, see deviceView). In particular,
-  // "Check again" only reads the permission: it never restarts the permission request.
+  // Each action does its own thing (failures stay in the panel, see deviceView):
+  //   recheck   -> reads the permission only, never asks
+  //   ask_again -> a fresh permission request from this tap
+  //   retry     -> setup again; never a permission request (re-checks if permission is gone)
+  //   enable    -> the first request
   const act = (action: DeviceAction) => {
     if (action === 'recheck') void push.recheck()
     else if (action === 'ask_again') void push.askAgain()
-    else void push.turnOn() // enable / retry
+    else if (action === 'retry') void push.retry()
+    else if (action === 'stop_waiting') push.stopWaiting()
+    else void push.turnOn()
   }
-  const stepsVisible = view.guide !== null && (view.guideOpen || showSteps)
 
   const sendTest = async () => {
     const error = await push.sendTest()
     if (error) toast.error(error)
-    else
-      toast.success(
-        'Test sent. Follow its progress under "Check this device" below.',
-      )
+    else toast.success('Test sent. It should appear within a minute.')
+  }
+
+  const copyReport = async () => {
+    try {
+      const text = await push.deviceReport(view.state)
+      await navigator.clipboard.writeText(text)
+      toast.success('Device report copied')
+    } catch {
+      toast.error('Could not copy the report')
+    }
   }
 
   return (
@@ -164,7 +160,7 @@ export function PushNotificationSettings() {
       aria-labelledby="push-settings-title"
       className="border-t border-[var(--border)]"
     >
-      <div className="space-y-2 px-5 pb-3 pt-5">
+      <div className="px-5 pb-3 pt-5">
         <h3
           id="push-settings-title"
           className="flex items-center gap-2 text-sm font-semibold text-[var(--text-1)]"
@@ -175,144 +171,20 @@ export function PushNotificationSettings() {
           />
           Push notifications
         </h3>
-        <p className="text-xs leading-5 text-[var(--text-3)]">
-          Get alerts on your phone or computer when Food4Love is closed. They
-          never show message text, names or addresses, only that something new
-          is waiting. Delivery timing and sound depend on your device.
-        </p>
       </div>
 
-      {/* this device: one plain-language state at a time (see activationView.ts) */}
-      <div
-        ref={panelRef}
-        className="scroll-mb-40 px-5 pb-4"
-        aria-live="polite"
-        data-state={view.state}
-      >
-        {view.state === 'checking' ? (
-          <p className="text-xs text-[var(--text-3)]" role="status">
-            {view.title}
-          </p>
-        ) : (
-          <div
-            className={
-              view.state === 'blocked' || view.state === 'failed'
-                ? 'space-y-3 rounded-xl border border-[var(--warning,#d97706)] bg-[var(--bg-2)] p-4'
-                : view.state === 'enabled'
-                  ? 'space-y-3'
-                  : 'space-y-3 rounded-xl bg-[var(--bg-2)] p-4'
-            }
-            role={
-              view.state === 'failed' || view.state === 'blocked'
-                ? 'alert'
-                : 'status'
-            }
-          >
-            <div className="flex items-start gap-2">
-              {view.state === 'waiting' || view.state === 'setting_up' ? (
-                <Loader2
-                  className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-              ) : view.state === 'enabled' ? (
-                <CheckCircle2
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]"
-                  aria-hidden="true"
-                />
-              ) : view.state === 'blocked' || view.state === 'failed' ? (
-                <BellOff
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning,#d97706)]"
-                  aria-hidden="true"
-                />
-              ) : (
-                <BellRing
-                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]"
-                  aria-hidden="true"
-                />
-              )}
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-[var(--text-1)]">
-                  {view.title}
-                </p>
-                {view.body && (
-                  <p className="mt-1 text-xs leading-5 text-[var(--text-2)]">
-                    {view.body}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {view.guide && !stepsVisible && (
-              <button
-                type="button"
-                onClick={() => setShowSteps(true)}
-                aria-expanded={false}
-                className="text-sm font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
-              >
-                How do I allow them?
-              </button>
-            )}
-            {view.guide && stepsVisible && (
-              <ol className="ml-6 list-decimal space-y-1.5 text-sm leading-5 text-[var(--text-1)]">
-                {view.guide.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-            )}
-
-            {(view.action || view.secondary) && (
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                {view.action && (
-                  <button
-                    type="button"
-                    onClick={() => view.action && act(view.action)}
-                    disabled={push.busy}
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto"
-                  >
-                    {view.action === 'recheck' ? (
-                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <BellRing className="h-4 w-4" aria-hidden="true" />
-                    )}
-                    {view.actionLabel}
-                  </button>
-                )}
-                {view.secondary && (
-                  <button
-                    type="button"
-                    onClick={() => view.secondary && act(view.secondary.action)}
-                    disabled={push.busy}
-                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-60 sm:w-auto"
-                  >
-                    {view.secondary.label}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {view.state === 'enabled' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void sendTest()}
-                  disabled={push.busy}
-                  className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-50"
-                >
-                  Send a test
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void push.turnOff()}
-                  disabled={push.busy}
-                  className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--text-2)] hover:bg-[var(--bg-2)] disabled:opacity-50"
-                >
-                  Turn off on this device
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      <PushDevicePanel
+        view={view}
+        busy={push.busy}
+        onAction={act}
+        onSendTest={() => void sendTest()}
+        onTurnOff={() => void push.turnOff()}
+        onShowSteps={push.noteOptIn}
+      />
+      <p className="px-5 pb-4 text-xs leading-5 text-[var(--text-3)]">
+        Alerts never show message text, names or addresses, only that something
+        new is waiting.
+      </p>
 
       {/* account-wide choices */}
       <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
@@ -385,6 +257,7 @@ export function PushNotificationSettings() {
       <PushDiagnosticsPanel
         input={push.diagnostics}
         onRefresh={() => void push.refresh()}
+        onCopyReport={() => void copyReport()}
       />
 
       {/* connected devices */}
