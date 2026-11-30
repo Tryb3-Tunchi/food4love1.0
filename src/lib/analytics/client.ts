@@ -100,34 +100,45 @@ export function getConsent(): Consent {
   return value === 'accepted' || value === 'declined' ? value : null
 }
 
+// The visitor and session ids exist only while analytics is allowed. Anything else (declined, never chosen,
+// the site-wide switch off, or a Global Privacy Control signal) leaves nothing behind in the browser.
+export function clearStoredIdentifiers() {
+  remove(VISITOR_KEY)
+  remove(SESSION_KEY)
+}
+
 export function setConsent(value: 'accepted' | 'declined') {
   write(CONSENT_KEY, value)
-  if (value === 'declined') {
-    remove(VISITOR_KEY)
-    remove(SESSION_KEY)
-  }
+  if (value === 'declined') clearStoredIdentifiers()
   window.dispatchEvent(new Event(CONSENT_EVENT))
 }
 
-function visitorId(): { id: string; existed: boolean } {
+function storedVisitorId(): string | null {
   const raw = read(VISITOR_KEY)
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw) as { id?: string; created?: number }
-      if (
-        parsed.id &&
-        typeof parsed.created === 'number' &&
-        Date.now() - parsed.created < VISITOR_MAX_AGE_MS
-      ) {
-        return { id: parsed.id, existed: true }
-      }
-    } catch {
-      // fall through and issue a new id
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as { id?: string; created?: number }
+    if (
+      parsed.id &&
+      typeof parsed.created === 'number' &&
+      Date.now() - parsed.created < VISITOR_MAX_AGE_MS
+    ) {
+      return parsed.id
     }
+  } catch {
+    // fall through: a new id is issued
   }
+  return null
+}
+
+function visitorId(): { id: string; existed: boolean } {
+  const known = storedVisitorId()
+  if (known) return { id: known, existed: true }
   const id = uuid()
   write(VISITOR_KEY, JSON.stringify({ id, created: Date.now() }))
-  return { id, existed: false }
+  // Two tabs opened at the same instant can each create an id. The last write wins in storage, so read it
+  // back and use THAT one: both tabs then report the same visitor instead of counting the browser twice.
+  return { id: storedVisitorId() ?? id, existed: false }
 }
 
 function referrerHostOnly(): string | null {
@@ -168,6 +179,16 @@ function session(): { state: SessionState; visitor: string } {
     hasRef: params.has('ref'),
   }
   write(SESSION_KEY, JSON.stringify(state))
+  // Same convergence as the visitor id: if another tab started a session at the same instant, share it.
+  try {
+    const stored = JSON.parse(
+      read(SESSION_KEY) ?? 'null',
+    ) as SessionState | null
+    if (stored?.id && stored.id !== state.id)
+      return { state: stored, visitor: visitor.id }
+  } catch {
+    // keep our own session
+  }
   return { state, visitor: visitor.id }
 }
 
@@ -208,6 +229,41 @@ function basePayload() {
 
 const recent = new Map<string, number>()
 
+// Creating the visitor id and the session id is a read-then-write on localStorage, and two tabs that start at the
+// same instant can both read "nothing yet" and each create their own, so one browser would be counted twice.
+// Reading the value back after writing narrows that window but does NOT close it (measured: with six tabs
+// starting together it still split in about three trials out of four). The Web Locks API gives every tab of this
+// browser one exclusive turn: the second tab waits, then finds the first tab's id and uses it. Where the browser
+// has no Web Locks the read-back above is the best available fallback.
+function withIdentityLock<T>(work: () => T): Promise<T> {
+  const locks =
+    typeof navigator === 'undefined'
+      ? undefined
+      : (
+          navigator as Navigator & {
+            locks?: {
+              request: (name: string, callback: () => T) => Promise<T>
+            }
+          }
+        ).locks
+  if (locks && typeof locks.request === 'function')
+    return locks.request('food4love-identity', () => work())
+  return Promise.resolve().then(work)
+}
+
+function send(type: 'event' | 'heartbeat', extra: Record<string, unknown>) {
+  void withIdentityLock(() =>
+    // consent may have been withdrawn while this tab waited for its turn
+    getConsent() === 'accepted' ? basePayload() : null,
+  )
+    .then((payload) => {
+      if (payload) post({ type, ...extra, ...payload })
+    })
+    .catch(() => {
+      // Analytics must never break the site.
+    })
+}
+
 export function track(name: AnalyticsEventName) {
   if (typeof window === 'undefined' || getConsent() !== 'accepted') return
   // The same event on the same page within 2 seconds is a duplicate
@@ -216,10 +272,10 @@ export function track(name: AnalyticsEventName) {
   const now = Date.now()
   if (now - (recent.get(key) ?? 0) < 2000) return
   recent.set(key, now)
-  post({ type: 'event', name, client_event_id: uuid(), ...basePayload() })
+  send('event', { name, client_event_id: uuid() })
 }
 
 export function heartbeat() {
   if (typeof window === 'undefined' || getConsent() !== 'accepted') return
-  post({ type: 'heartbeat', ...basePayload() })
+  send('heartbeat', {})
 }

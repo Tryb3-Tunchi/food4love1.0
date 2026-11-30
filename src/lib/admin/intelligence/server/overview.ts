@@ -18,6 +18,7 @@ import {
   realUsers,
   type Admin,
 } from './core'
+import { getVisitorStats } from './visitorStats'
 
 interface SessionRow {
   started_at: string
@@ -42,6 +43,14 @@ export async function getOverview(admin: Admin, range: ResolvedRange) {
   const today = resolveRange({ range: 'today' })
   const week = resolveRange({ range: '7d' })
   const month = resolveRange({ range: '30d' })
+
+  // Visitor figures: exact database-side counts when the aggregate functions are installed, otherwise the
+  // earlier row-based calculation below (unchanged). Computed once and shared by the cards that need it.
+  let fastOnce: Promise<Awaited<
+    ReturnType<typeof getVisitorStats>
+  > | null> | null = null
+  const fastStats = () =>
+    (fastOnce ??= getVisitorStats(admin, range).catch(() => null))
 
   set('registered', async () =>
     flowMetric(await countSeries(admin, 'profiles', range, realUsers)),
@@ -118,6 +127,8 @@ export async function getOverview(admin: Admin, range: ResolvedRange) {
 
   // Visitor figures come from consent-based analytics.
   set('visits', async () => {
+    const fast = await fastStats()
+    if (fast && fast.available) return fast.metrics.visits
     const [cur, prev, total] = await Promise.all([
       fetchRows<SessionRow>(
         admin,
@@ -148,6 +159,8 @@ export async function getOverview(admin: Admin, range: ResolvedRange) {
     )
   })
   set('uniqueVisitors', async () => {
+    const fast = await fastStats()
+    if (fast && fast.available) return fast.metrics.uniqueVisitors
     const [cur, prev, all] = await Promise.all([
       fetchRows<SessionRow>(
         admin,
@@ -191,7 +204,16 @@ export async function getOverview(admin: Admin, range: ResolvedRange) {
     )
   })
 
+  set('membersOnline', async () => {
+    const fast = await fastStats()
+    if (fast && fast.available) return fast.metrics.membersOnline
+    return unavailable('Needs the visitor statistics functions.')
+  })
   set('activeNow', async () => {
+    // "Online now" = visitors (anonymous and signed in) when the aggregate functions are installed;
+    // members are shown separately as "Members online".
+    const fast = await fastStats()
+    if (fast && fast.available) return fast.metrics.onlineNow
     const since = new Date(Date.now() - 120_000).toISOString()
     const count = await headCount(admin, 'user_presence', {
       from: since,
@@ -210,6 +232,7 @@ export async function getOverview(admin: Admin, range: ResolvedRange) {
     range,
     metrics,
     analyticsEnabled: process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === 'true',
+    collection: await fastStats().then((f) => (f ? f.collection : null)),
     generatedAt: new Date().toISOString(),
   }
 }

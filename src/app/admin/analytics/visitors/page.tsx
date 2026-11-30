@@ -4,6 +4,7 @@ import {
   Eye,
   FileText,
   Percent,
+  Radio,
   Repeat,
   Timer,
   UserPlus,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react'
 import type { Metric } from '@/lib/admin/intelligence/series'
 import type { ResolvedRange } from '@/lib/admin/intelligence/dateRange'
+import type { CollectionState } from '@/lib/admin/intelligence/visitorMath'
+import { CollectionStatus } from '@/components/admin/intelligence/CollectionStatus'
 import {
   AreaChart,
   BarList,
@@ -26,11 +29,34 @@ import {
   useRangeState,
 } from '@/components/admin/intelligence/kit'
 
+interface Collection {
+  state: CollectionState
+  enabled: boolean
+  lastRecordedAt?: string | null
+}
+
+// The light, database-side figures that refresh by themselves (see visitorStats.ts).
+type Stats =
+  | {
+      available: false
+      cause?: 'missing' | 'error'
+      collection: Collection
+      reason: string
+    }
+  | {
+      available: true
+      collection: Collection
+      metrics: Record<string, Metric>
+      measurement: string
+    }
+
 type Visitors =
-  | { available: false; reason: string }
+  | { available: false; collection?: Collection; reason: string }
   | {
       available: true
       analyticsEnabled: boolean
+      collection: Collection
+      exactCounts: boolean
       range: ResolvedRange
       truncated: boolean
       metrics: Record<string, Metric>
@@ -44,8 +70,24 @@ export default function VisitorsPage() {
     'intelligence/visitors',
     params,
   )
+  // Polled every 30 seconds while the page is visible. This section is cheap (database-side counts, cached
+  // on the server); the heavier report above is loaded once and on the Refresh button.
+  const stats = useAdminData<Stats>(
+    'intelligence/visitor-stats',
+    params,
+    30_000,
+  )
+  const fresh = stats.data && stats.data.available ? stats.data : null
   const ok = data && data.available ? data : null
   const m = ok?.metrics
+  const pick = (key: string): Metric | undefined =>
+    fresh?.metrics[key] ?? m?.[key]
+  // A database error in the exact counts must be visible even though the older figures can still be shown.
+  const degraded =
+    stats.data && !stats.data.available && stats.data.cause === 'error'
+  const collection = degraded
+    ? stats.data?.collection
+    : (fresh?.collection ?? ok?.collection ?? stats.data?.collection)
 
   return (
     <Page
@@ -60,64 +102,82 @@ export default function VisitorsPage() {
     >
       {error && <ErrorPanel message={error} onRetry={reload} />}
       {loading && !data && <CardGridSkeleton count={8} />}
-      {data && !data.available && <Unavailable>{data.reason}</Unavailable>}
+      {data && !data.available && (
+        <>
+          {collection && (
+            <CollectionStatus
+              state={collection.state}
+              lastRecordedAt={collection.lastRecordedAt}
+              live={Boolean(fresh)}
+            />
+          )}
+          <Unavailable>{data.reason}</Unavailable>
+        </>
+      )}
       {ok && m && (
         <>
-          {!ok.analyticsEnabled && (
-            <div
-              role="status"
-              className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm"
-            >
-              <p className="font-semibold text-amber-600">
-                Visitor collection is switched off
-              </p>
-              <p className="mt-1 text-[var(--admin-muted)]">
-                The numbers below are not zero visitors; nothing is being
-                recorded. Turn collection on (NEXT_PUBLIC_ANALYTICS_ENABLED)
-                after the privacy and cookie policies are published.
-              </p>
-            </div>
+          {collection && (
+            <CollectionStatus
+              state={collection.state}
+              lastRecordedAt={collection.lastRecordedAt}
+              live={Boolean(fresh)}
+              measurement={fresh?.measurement}
+            />
           )}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {fresh && (
+              <>
+                <MetricCard
+                  label="Visitors online now"
+                  metric={fresh.metrics.onlineNow}
+                  icon={Radio}
+                />
+                <MetricCard
+                  label="Members online now"
+                  metric={fresh.metrics.membersOnline}
+                  icon={UsersRound}
+                />
+              </>
+            )}
             <MetricCard
               label="Visits"
-              metric={m.visits}
+              metric={pick('visits')}
               icon={Eye}
               mode="total"
             />
             <MetricCard
               label="Unique visitors"
-              metric={m.uniqueVisitors}
+              metric={pick('uniqueVisitors')}
               icon={UsersRound}
             />
             <MetricCard
               label="First-time visitors"
-              metric={m.firstTime}
+              metric={pick('firstTime')}
               icon={UserPlus}
             />
             <MetricCard
               label="Returning visitors"
-              metric={m.returning}
+              metric={pick('returning')}
               icon={Repeat}
             />
             <MetricCard
               label="Visitors today"
-              metric={m.visitorsToday}
+              metric={pick('visitorsToday')}
               icon={UsersRound}
             />
             <MetricCard
               label="Visitors, last 7 days"
-              metric={m.visitorsWeek}
+              metric={pick('visitorsWeek')}
               icon={UsersRound}
             />
             <MetricCard
               label="Visitors, last 30 days"
-              metric={m.visitorsMonth}
+              metric={pick('visitorsMonth')}
               icon={UsersRound}
             />
             <MetricCard
               label="Page views"
-              metric={m.pageViews}
+              metric={pick('pageViews')}
               icon={FileText}
             />
             <MetricCard
@@ -147,9 +207,14 @@ export default function VisitorsPage() {
           </div>
 
           <Panel title="Visits over time" hint={ok.range.label}>
-            {m.visits.status === 'ok' && (
-              <AreaChart points={m.visits.series} label="Visits" />
-            )}
+            {(() => {
+              const visits = pick('visits')
+              return (
+                visits?.status === 'ok' && (
+                  <AreaChart points={visits.series} label="Visits" />
+                )
+              )
+            })()}
           </Panel>
 
           <Panel
@@ -190,8 +255,9 @@ export default function VisitorsPage() {
           </div>
           {ok.truncated && (
             <p className="text-xs text-[var(--admin-muted)]">
-              This period is very large, so figures use the most recent 20,000
-              records.
+              {ok.exactCounts
+                ? 'This period is very large, so the lists below (landing pages, top pages, session length, conversion) use the most recent 20,000 records. The visitor counts above are exact.'
+                : 'This period is very large, so figures use the most recent 20,000 records.'}
             </p>
           )}
         </>
