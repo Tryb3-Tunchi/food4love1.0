@@ -106,9 +106,12 @@ test('BottomNav no longer feeds the notification total to its tabs', () => {
 
 test('chat badge query counts only messages the member received and has not read', () => {
   const hook = read('src/hooks/useNavCounts.ts')
+  // one shared rule with the inbox (src/services/messages.ts, chat-unread.test.mjs)
+  assert.match(hook, /queryFn: \(\) => countUnreadMessages\(userId!\)/)
+  const service = read('src/services/messages.ts')
   assert.match(
-    hook,
-    /\.from\('messages'\)[\s\S]*head: true[\s\S]*\.neq\('sender_id', userId!\)[\s\S]*\.is\('read_at', null\)/,
+    service,
+    /\.from\('messages'\)[\s\S]*head: true[\s\S]*\.in\('match_id', ids\)[\s\S]*\.neq\('sender_id', userId\)[\s\S]*\.is\('read_at', null\)/,
   )
   // shares the Requests page cache instead of fetching twice
   const page = read('src/app/(app)/requests/page.tsx')

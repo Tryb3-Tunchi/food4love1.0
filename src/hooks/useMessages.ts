@@ -182,11 +182,22 @@ export function useMessages(matchId: string, userId: string | undefined) {
     }
   }, [matchId, messagesKey, queryClient, upsertStored])
 
-  // Read receipts: when the other person's messages are on screen, store that.
+  // Read receipts: when the other person's messages are ON SCREEN, store that. A message that
+  // arrives while Food4Love is in the background (realtime keeps the conversation updated) is not
+  // seen, so it stays unread until the member actually comes back to this conversation.
   const stored = messagesQuery.data
   const markedRef = useRef<string>('')
+  const [onScreen, setOnScreen] = useState(
+    () =>
+      typeof document === 'undefined' || document.visibilityState === 'visible',
+  )
   useEffect(() => {
-    if (!userId || !stored) return
+    const update = () => setOnScreen(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
+  useEffect(() => {
+    if (!userId || !stored || !onScreen) return
     const unread = stored.filter((m) => m.sender_id !== userId && !m.read_at)
     if (unread.length === 0) return
     const signature = unread.map((m) => m.id).join(',')
@@ -205,7 +216,7 @@ export function useMessages(matchId: string, userId: string | undefined) {
       )
       void queryClient.invalidateQueries({ queryKey: ['matches'] })
     })
-  }, [stored, userId, matchId, messagesKey, queryClient])
+  }, [stored, onScreen, userId, matchId, messagesKey, queryClient])
 
   const messages: DisplayMessage[] = useMemo(() => {
     const pending: DisplayMessage[] = outbox.map((item) => ({
