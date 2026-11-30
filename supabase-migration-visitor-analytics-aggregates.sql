@@ -1,7 +1,8 @@
 -- Visitor analytics: database-side aggregate functions (READ-ONLY) and one index.
 --
 -- PREPARED. Not applied to production. Tested on food4love-staging only.
--- Re-runnable. Adds NO table, NO column and NO data, and records nothing new. It only lets the admin
+-- Re-runnable, in any order, including AFTER supabase-migration-visitor-analytics-lifetime-counter.sql (it then leaves
+-- that file's analytics_visitor_totals() alone). Adds NO table, NO column and NO data, and records nothing new. It only lets the admin
 -- dashboard ask the database for counts instead of downloading up to 20,000-40,000 rows and counting
 -- them in the browser-facing server (which silently under-counts past that size).
 --
@@ -77,6 +78,17 @@ as $$
 $$;
 
 -- ------------------------------------------------------------------------------- everything retained
+-- The 5-column version below is the retained-history figure. supabase-migration-visitor-analytics-lifetime-counter.sql
+-- later REPLACES this function with an 8-column one (it adds the running counters). PostgreSQL cannot change a
+-- function's result columns in place, so re-running THIS file after the counter migration would fail; and replacing
+-- the 8-column version would silently drop the counters from the dashboard. So the 5-column version is only
+-- (re)created while the counter migration has not been applied, and is otherwise left exactly as it is.
+do $totals$
+begin
+  if to_regclass('public.analytics_lifetime_baseline') is not null then
+    raise notice 'analytics_visitor_totals(): the lifetime-counter version is installed; left unchanged';
+  else
+    execute $fn$
 create or replace function public.analytics_visitor_totals()
 returns table (
   total_visits bigint,
@@ -96,6 +108,10 @@ as $$
          max(last_seen_at)
     from public.analytics_sessions
 $$;
+    $fn$;
+  end if;
+end;
+$totals$;
 
 -- ----------------------------------------------------------------------------------------- online now
 create or replace function public.analytics_online_now(p_window_seconds integer default 120)

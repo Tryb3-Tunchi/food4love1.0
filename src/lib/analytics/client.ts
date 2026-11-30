@@ -24,6 +24,9 @@ export type AnalyticsEventName =
 
 interface SessionState {
   id: string
+  // The visitor this session belongs to. The server only accepts a session together with the visitor that started it,
+  // so a session must never be paired with a different (for example newly issued) visitor id.
+  visitorId: string
   last: number
   returning: boolean
   referrerHost: string | null
@@ -157,7 +160,11 @@ function session(): { state: SessionState; visitor: string } {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as SessionState
-      if (parsed.id && now - parsed.last < SESSION_IDLE_MS) {
+      if (
+        parsed.id &&
+        parsed.visitorId === visitor.id &&
+        now - parsed.last < SESSION_IDLE_MS
+      ) {
         parsed.last = now
         write(SESSION_KEY, JSON.stringify(parsed))
         return { state: parsed, visitor: visitor.id }
@@ -169,6 +176,7 @@ function session(): { state: SessionState; visitor: string } {
   const params = new URLSearchParams(window.location.search)
   const state: SessionState = {
     id: uuid(),
+    visitorId: visitor.id,
     last: now,
     returning: visitor.existed,
     referrerHost: referrerHostOnly(),
@@ -184,7 +192,7 @@ function session(): { state: SessionState; visitor: string } {
     const stored = JSON.parse(
       read(SESSION_KEY) ?? 'null',
     ) as SessionState | null
-    if (stored?.id && stored.id !== state.id)
+    if (stored?.id && stored.id !== state.id && stored.visitorId === visitor.id)
       return { state: stored, visitor: visitor.id }
   } catch {
     // keep our own session

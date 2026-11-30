@@ -834,3 +834,156 @@ test('visitor stats use the running counter when it is installed, and say where 
   assert.match(b.metrics.uniqueVisitors.note, /retained history/)
   delete process.env.NEXT_PUBLIC_ANALYTICS_ENABLED
 })
+
+// ================================================================== a session is only ever paired with its own visitor
+test("an expired or removed visitor id never reuses the old visitor's still-active session", async () => {
+  process.env.NEXT_PUBLIC_ANALYTICS_ENABLED = 'true'
+  const OLD_VISITOR = '11111111-1111-4111-8111-111111111111'
+  const OLD_SESSION = '22222222-2222-4222-8222-222222222222'
+  const sessionJson = (visitorId) =>
+    JSON.stringify({
+      id: OLD_SESSION,
+      ...(visitorId ? { visitorId } : {}),
+      last: Date.now() - 60_000,
+      returning: true,
+      referrerHost: null,
+      utmSource: null,
+      utmMedium: null,
+      utmCampaign: null,
+      hasRef: false,
+    })
+  const run = async (setup) => {
+    const store = new Map([['food4love-analytics-consent-v1', 'accepted']])
+    setup(store)
+    const sent = []
+    globalThis.window = {
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, v),
+        removeItem: (k) => store.delete(k),
+      },
+      location: { pathname: '/waitlist', search: '' },
+      innerWidth: 1280,
+      dispatchEvent: () => {},
+    }
+    globalThis.document = { referrer: '' }
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {},
+      configurable: true,
+    })
+    globalThis.fetch = async (_u, init) => {
+      sent.push(JSON.parse(init.body))
+      return { ok: true }
+    }
+    const client = await import('../src/lib/analytics/client.ts')
+    client.heartbeat()
+    client.heartbeat()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return sent
+  }
+
+  // 1. the visitor id has expired (396 days old, limit 395) while the session is still active
+  let sent = await run((store) => {
+    store.set(
+      'food4love-vid',
+      JSON.stringify({
+        id: OLD_VISITOR,
+        created: Date.now() - 396 * 24 * 3600 * 1000,
+      }),
+    )
+    store.set('food4love-sid', sessionJson(OLD_VISITOR))
+  })
+  assert.notEqual(sent[0].visitor_id, OLD_VISITOR, 'a new visitor id is issued')
+  assert.notEqual(
+    sent[0].session_id,
+    OLD_SESSION,
+    "the old visitor's session is NOT reused with the new id",
+  )
+  assert.equal(sent[0].is_returning, false)
+  assert.equal(
+    sent[1].session_id,
+    sent[0].session_id,
+    'the new pair is then kept together',
+  )
+  assert.equal(sent[1].visitor_id, sent[0].visitor_id)
+
+  // 2. only the visitor id was removed (storage partly cleared)
+  sent = await run((store) =>
+    store.set('food4love-sid', sessionJson(OLD_VISITOR)),
+  )
+  assert.notEqual(sent[0].session_id, OLD_SESSION)
+
+  // 3. a session saved before this fix (no visitor recorded) cannot be proven to match, so it is not reused
+  sent = await run((store) => {
+    store.set(
+      'food4love-vid',
+      JSON.stringify({ id: OLD_VISITOR, created: Date.now() }),
+    )
+    store.set('food4love-sid', sessionJson(null))
+  })
+  assert.equal(sent[0].visitor_id, OLD_VISITOR)
+  assert.notEqual(sent[0].session_id, OLD_SESSION)
+
+  // 4. the normal case still works: a valid pair continues the same session
+  sent = await run((store) => {
+    store.set(
+      'food4love-vid',
+      JSON.stringify({ id: OLD_VISITOR, created: Date.now() }),
+    )
+    store.set('food4love-sid', sessionJson(OLD_VISITOR))
+  })
+  assert.equal(sent[0].visitor_id, OLD_VISITOR)
+  assert.equal(
+    sent[0].session_id,
+    OLD_SESSION,
+    'a matching visitor + session continues, so a visit is not split',
+  )
+  assert.equal(sent[1].session_id, OLD_SESSION)
+
+  delete globalThis.window
+  delete globalThis.document
+  delete globalThis.fetch
+  delete process.env.NEXT_PUBLIC_ANALYTICS_ENABLED
+})
+
+test('the aggregates migration can be re-run after the counter migration without replacing its 8-column function', () => {
+  const sql = read('supabase-migration-visitor-analytics-aggregates.sql')
+  assert.ok(
+    sql.includes(
+      "to_regclass('public.analytics_lifetime_baseline') is not null",
+    ),
+  )
+  // the 5-column totals function is created only inside that guard (as dynamic SQL), never as a bare statement
+  const bare = sql
+    .split('\n')
+    .filter((l) =>
+      /^create or replace function public\.analytics_visitor_totals\(\)/.test(
+        l,
+      ),
+    )
+  const beforeGuard = sql.slice(0, sql.indexOf('do $totals$'))
+  assert.equal(bare.length, 1)
+  assert.ok(
+    !beforeGuard.includes(
+      'create or replace function public.analytics_visitor_totals()',
+    ),
+  )
+  // the other functions keep their original shape and the access rules are unchanged
+  for (const fn of [
+    'analytics_visitor_stats',
+    'analytics_online_now',
+    'analytics_visitor_series',
+    'analytics_page_view_series',
+  ])
+    assert.ok(sql.includes(`create or replace function public.${fn}(`), fn)
+  assert.ok(
+    sql.includes(
+      'revoke all on function public.analytics_visitor_totals() from public, anon, authenticated;',
+    ),
+  )
+  assert.ok(
+    sql.includes(
+      'grant execute on function public.analytics_visitor_totals() to service_role;',
+    ),
+  )
+})
