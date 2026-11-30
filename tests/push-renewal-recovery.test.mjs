@@ -235,3 +235,94 @@ test('turning notifications off discards a pending renewal', async () => {
   assert.equal(await client.recoverRenewedSubscription(A), false)
   assert.equal(server.posts.length, 0)
 })
+
+// ---- returning from the phone's settings: resume only for the account that tapped Enable ----
+
+test('tap Enable while blocked, allow in phone settings, come back: finishes with no new prompt', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  const first = await client.enablePush(A)
+  assert.equal(first.reason, 'denied')
+  assert.equal(client.wantsPushFor(A), true, 'the tap is remembered')
+  browser.permission = 'granted' // the person allowed it in Android/iPhone settings
+  const prompts = browser.prompts
+  const r = await client.resumeIfOptedIn(A)
+  assert.equal(r.ok, true)
+  assert.equal(browser.prompts, prompts, 'no second permission request')
+  assert.equal(server.posts.at(-1).expectedUserId, A)
+  assert.equal(
+    client.currentDeviceId(),
+    'device-renewed',
+    'success only after the server answered',
+  )
+  assert.equal(client.wantsPushFor(A), false, 'cleared once done')
+})
+
+test('nobody tapped Enable here: coming back never registers the device', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  assert.equal(await client.resumeIfOptedIn(A), null)
+  assert.equal(server.posts.length, 0)
+  assert.equal(browser.subscribes, 0)
+})
+
+test('still not allowed when coming back: nothing happens, the tap stays remembered', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  await client.enablePush(A)
+  assert.equal(await client.resumeIfOptedIn(A), null)
+  assert.equal(client.wantsPushFor(A), true)
+})
+
+test("account switch: A's unfinished Enable never registers the device for B", async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  await client.enablePush(A)
+  useAuthStore.getState().setProfile({ id: B })
+  server.session = B
+  await client.dropSubscriptionIfNotOwnedBy(B) // what the sign-in guard runs
+  browser.permission = 'granted'
+  assert.equal(client.wantsPushFor(A), false, "A's request is forgotten")
+  assert.equal(await client.resumeIfOptedIn(B), null)
+  assert.equal(await client.resumeIfOptedIn(A), null)
+  assert.equal(server.posts.length, 0)
+})
+
+test('resume refuses when the signed-in account is not the one asking', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  await client.enablePush(A)
+  browser.permission = 'granted'
+  useAuthStore.getState().setProfile({ id: B })
+  assert.equal(await client.resumeIfOptedIn(A), null)
+  assert.equal(server.posts.length, 0)
+})
+
+test('repeated taps: one attempt at a time, the second is told to wait', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  const [a, b] = await Promise.all([client.enablePush(A), client.enablePush(A)])
+  assert.deepEqual([a.ok, b.reason], [true, 'in_progress'])
+  assert.equal(server.posts.length, 1)
+})
+
+test('registration refused by the server: no success, Enable is still remembered for a retry', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  server.reply = () => Response.json({}, { status: 500 })
+  const r = await client.enablePush(A)
+  assert.equal(r.reason, 'register_failed')
+  assert.equal(client.currentDeviceId(), null)
+  server.reply = null
+  assert.equal((await client.enablePush(A)).ok, true, 'Try again works')
+})
+
+test('the remembered Enable expires after a day; turning off forgets it at once', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  storage.set(
+    'food4love-push-wants-on',
+    JSON.stringify({ userId: A, at: Date.now() - 25 * 3600 * 1000 }),
+  )
+  assert.equal(client.wantsPushFor(A), false)
+  browser.permission = 'denied'
+  await client.enablePush(A)
+  await client.disablePush()
+  assert.equal(client.wantsPushFor(A), false)
+})

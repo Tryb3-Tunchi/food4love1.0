@@ -19,6 +19,7 @@ export type ActivationStage =
 export type ActivationFailure =
   | { reason: 'denied' }
   | { reason: 'dismissed' }
+  | { reason: 'no_prompt' } // the browser answered at once, without showing the person anything
   | { reason: 'key_missing' }
   | { reason: 'key_invalid' }
   | { reason: 'not_enrolled' }
@@ -50,7 +51,7 @@ export interface ActivationDeps<Reg, Sub> {
   isCurrentAccount: () => boolean
   onRegistered: (deviceId: string) => void
   onLateSuccess: (deviceId: string) => void
-  onStage?: (stage: 'permission' | 'setting_up') => void // what the button says
+  onStage?: (stage: ActivationUiStage) => void // what the button says
   setTimer: (fn: () => void, ms: number) => unknown
   now?: () => number
 }
@@ -68,8 +69,12 @@ export class RegisterError extends Error {
 // Per-step limits, plus ONE overall budget for everything after the permission answer, so the
 // member waits at most ~25 s once they have tapped Allow (or immediately, when already granted).
 // The prompt has its own limit: it waits for a person, and cutting it short would not stop it.
+export type ActivationUiStage = 'permission' | 'permission_slow' | 'setting_up'
+
 export const ACTIVATION_TIMEOUTS = {
-  permission: 60_000,
+  permission: 30_000,
+  // still no answer after this long: explain what to do if no permission box is visible
+  permission_hint: 6_000,
   service_worker: 8_000,
   subscription: 15_000, // the push service (FCM/APNs/Mozilla) can be slow on mobile networks
   server: 12_000,
@@ -77,6 +82,10 @@ export const ACTIVATION_TIMEOUTS = {
 } as const
 
 const TIMED_OUT = Symbol('timed out')
+// how often the real permission state is re-read while the request is pending
+const PERMISSION_POLL_MS = 1_000
+// an answer faster than this was not a person reading a prompt: the browser suppressed it
+const NO_PROMPT_MS = 800
 
 function within<T>(
   promise: Promise<T>,
@@ -117,23 +126,50 @@ export async function runActivation<Reg, Sub>(
   if (permission === 'denied') return { ok: false, reason: 'denied' }
   if (permission !== 'granted') {
     deps.onStage?.('permission')
-    const answer = await within(
-      deps.requestPermission().catch(() => undefined),
-      timeouts.permission,
-      deps.setTimer,
-    )
+    const now = deps.now ?? Date.now
+    const askedAt = now()
+    // called synchronously from the tap (no await before it), so the browser still sees the gesture
+    const asked = deps.requestPermission().catch(() => undefined)
+    // The request can stay pending for ever when the browser shows no prompt (Chrome's quiet
+    // permission UI has no address bar to sit in inside an installed app) or when the person
+    // allows notifications in the phone's settings instead. So the REAL state is watched too.
+    const answer = await new Promise<
+      string | null | undefined | typeof TIMED_OUT
+    >((resolve) => {
+      let settled = false
+      const finish = (value: string | null | undefined | typeof TIMED_OUT) => {
+        if (settled) return
+        settled = true
+        resolve(value)
+      }
+      void asked.then((value) => finish(value ?? deps.permissionState()))
+      const poll = () => {
+        if (settled) return
+        const state = deps.permissionState()
+        if (state === 'granted' || state === 'denied') finish(state)
+        else deps.setTimer(poll, PERMISSION_POLL_MS)
+      }
+      deps.setTimer(poll, PERMISSION_POLL_MS)
+      deps.setTimer(() => {
+        if (!settled) deps.onStage?.('permission_slow')
+      }, timeouts.permission_hint)
+      deps.setTimer(() => finish(TIMED_OUT), timeouts.permission)
+    })
     if (answer === TIMED_OUT)
       return { ok: false, reason: 'timeout', stage: 'permission' }
-    const after: string | null | undefined = answer ?? deps.permissionState()
-    if (after === 'denied') return { ok: false, reason: 'denied' }
-    if (after !== 'granted') return { ok: false, reason: 'dismissed' }
+    if (answer === 'denied') return { ok: false, reason: 'denied' }
+    if (answer !== 'granted')
+      return now() - askedAt < NO_PROMPT_MS
+        ? { ok: false, reason: 'no_prompt' }
+        : { ok: false, reason: 'dismissed' }
   }
 
   deps.onStage?.('setting_up')
-  const now = deps.now ?? Date.now
-  const deadline = now() + timeouts.after_permission
+  const clock = deps.now ?? Date.now
+  const deadline = clock() + timeouts.after_permission
   // each later step gets its own limit, never more than what is left of the overall budget
-  const limit = (step: number) => Math.max(0, Math.min(step, deadline - now()))
+  const limit = (step: number) =>
+    Math.max(0, Math.min(step, deadline - clock()))
 
   // 2. an ACTIVE service worker (subscribe() on an installing/waiting one can hang)
   const reg = await within(
@@ -229,12 +265,17 @@ export async function runActivation<Reg, Sub>(
   return { ok: true, deviceId: registered.id, reusedSubscription: reused }
 }
 
+export const ALLOW_IN_SETTINGS =
+  'Allow notifications for Food4Love in your phone settings (Android: Settings > Apps > Food4Love > Notifications. iPhone: Settings > Notifications > Food4Love), then come back and tap the button again.'
+
 // What the member sees for each outcome (plain language; reflects the real failure).
 export function activationMessage(result: ActivationResult): string {
   if (result.ok) return 'Notifications are on for this device.'
   switch (result.reason) {
     case 'denied':
       return 'Notifications are blocked for Food4Love. Allow them in your browser or phone settings, then try again.'
+    case 'no_prompt':
+      return `Your browser did not show the permission box, so tapping again will not help. ${ALLOW_IN_SETTINGS}`
     case 'dismissed':
       return 'Notifications were not turned on. Tap the button again and choose Allow.'
     case 'key_missing':
@@ -248,7 +289,7 @@ export function activationMessage(result: ActivationResult): string {
       return 'The Food4Love background service is not ready on this device. Close Food4Love completely, open it again and retry.'
     case 'timeout':
       return result.stage === 'permission'
-        ? 'The permission prompt did not answer. Please try again.'
+        ? `No answer to the permission request. If no permission box appeared, your phone is hiding it. ${ALLOW_IN_SETTINGS}`
         : result.stage === 'service_worker'
           ? 'The Food4Love background service took too long to start. Close Food4Love completely, open it again and retry.'
           : result.stage === 'subscription'
