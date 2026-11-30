@@ -54,6 +54,9 @@ export interface ActivationDeps<Reg, Sub> {
   onRegistered: (deviceId: string) => void
   onLateSuccess: (deviceId: string) => void
   onStage?: (stage: ActivationUiStage) => void // what the button says
+  // receives a function that ends the permission wait at once ("No box appeared?"); the result is
+  // the same as reaching the time limit, and a later "Allow" is still noticed by the app
+  onPermissionWait?: (stopWaiting: () => void) => void
   setTimer: (fn: () => void, ms: number) => unknown
   now?: () => number
 }
@@ -190,6 +193,7 @@ export async function runActivation<Reg, Sub>(
         if (!settled) deps.onStage?.('permission_slow')
       }, timeouts.permission_hint)
       deps.setTimer(() => finish(TIMED_OUT), timeouts.permission)
+      deps.onPermissionWait?.(() => finish(TIMED_OUT))
     })
     if (answer === TIMED_OUT)
       return { ok: false, reason: 'timeout', stage: 'permission' }

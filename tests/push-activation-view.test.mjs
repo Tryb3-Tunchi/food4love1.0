@@ -47,9 +47,41 @@ test('after the tap: never claims the phone is asking; guidance once it takes lo
   assert.equal(w.state, 'waiting')
   assert.doesNotMatch(`${w.title} ${w.body}`, /your phone is asking/i)
   assert.equal(w.action, null, 'no second button while the request is open')
+  // an immediate way out, without shortening the wait for someone reading a real prompt
+  assert.deepEqual(w.link, {
+    action: 'stop_waiting',
+    label: 'No box appeared?',
+  })
   const slow = view({ busy: true, busyStage: 'permission_slow' })
   assert.equal(slow.state, 'waiting')
-  assert.deepEqual(slow.guide, allowGuide('android_app'))
+  assert.equal(slow.link.action, 'stop_waiting')
+  assert.equal(slow.guide, null, 'no wall of steps while still waiting')
+})
+
+test('progressive disclosure: every set of steps starts collapsed behind one help link', () => {
+  const states = [
+    { permission: 'denied' },
+    { lastFailure: timedOut, permissionFailures: 1 },
+    { permission: 'denied', recheck: 'denied' },
+    { lastFailure: noPrompt, permissionFailures: 2, recheck: 'still_default' },
+    {
+      permission: 'granted',
+      lastFailure: { ok: false, reason: 'subscribe_refused' },
+    },
+    { support: 'needs-install-ios', device: 'iphone_app' },
+  ]
+  for (const device of ['android_app', 'android_browser', 'iphone_app'])
+    for (const browser of ['chrome', 'samsung', 'safari'])
+      for (const over of states) {
+        const v = view({ device, browser, ...over })
+        assert.ok(v.guide, JSON.stringify(over))
+        assert.equal(v.guideOpen, false, `${device} ${JSON.stringify(over)}`)
+        assert.ok(v.guideLabel.length > 0)
+      }
+  assert.equal(
+    view({ support: 'needs-install-ios', device: 'iphone_app' }).guideLabel,
+    'Show me how',
+  )
 })
 
 test('enabled only when the SERVER lists this device; registration is not called delivery', () => {
@@ -63,9 +95,11 @@ test('enabled only when the SERVER lists this device; registration is not called
     permission: 'granted',
   })
   assert.equal(on.state, 'enabled')
-  assert.equal(on.action, null, 'a simple status, no activation controls')
+  assert.equal(on.title, 'Enabled on this device')
+  assert.equal(on.action, null, 'a compact status, no activation controls')
   assert.equal(on.guide, null)
-  assert.match(on.body, /registered[\s\S]*Send a test/)
+  assert.equal(on.link, null)
+  assert.equal(on.body, '', 'no delivery claim before an alert has appeared')
   assert.match(
     view({ onHere: true, serverConfirmed: true, shownHere: true }).body,
     /have appeared/,
@@ -134,9 +168,14 @@ test('SAMSUNG JOURNEY (view): unanswered -> back with nothing changed -> ask onc
     permissionFailures: 2,
     recheck: 'still_default',
   })
-  assert.equal(still.title, 'Still blocked')
+  assert.equal(still.title, 'Still not allowed')
   assert.equal(still.action, 'recheck')
-  assert.match(still.body, /phone setting may already be on[\s\S]*Chrome/)
+  // says what the browser reports; never claims to know which switch is off
+  assert.match(
+    still.body,
+    /Still not allowed here[\s\S]*check Chrome's setting too/,
+  )
+  assert.doesNotMatch(still.body, /is (still )?blocking/)
   assert.deepEqual(still.guide, siteGuide('android_app', 'chrome', SITE))
   assert.doesNotMatch(still.guide.join(' '), /App info/)
   assert.ok(still.guide.some((s) => s.includes(SITE)))
@@ -144,10 +183,14 @@ test('SAMSUNG JOURNEY (view): unanswered -> back with nothing changed -> ask onc
 
 test('back from settings but the browser still says BLOCKED: browser steps, never a request', () => {
   const v = view({ permission: 'denied', recheck: 'denied' })
-  assert.equal(v.title, 'Still blocked')
+  assert.equal(v.title, 'Still not allowed')
   assert.equal(v.action, 'recheck')
   assert.deepEqual(v.guide, siteGuide('android_app', 'chrome', SITE))
-  assert.equal(v.guideOpen, true)
+  assert.equal(
+    v.guideOpen,
+    false,
+    'the next steps are one tap away, not a wall',
+  )
   assert.notEqual(
     view({ permission: 'denied', recheck: 'still_default' }).action,
     'ask_again',
@@ -312,7 +355,14 @@ test('no technical terms anywhere in what people read', () => {
     for (const browser of ['chrome', 'samsung', 'safari'])
       for (const over of states) {
         const v = view({ ...over, device, browser })
-        const text = [v.title, v.body, v.actionLabel ?? '', ...(v.guide ?? [])]
+        const text = [
+          v.title,
+          v.body,
+          v.actionLabel ?? '',
+          v.link?.label ?? '',
+          v.guideLabel,
+          ...(v.guide ?? []),
+        ]
           .join(' ')
           .replaceAll(SITE, '')
         assert.doesNotMatch(

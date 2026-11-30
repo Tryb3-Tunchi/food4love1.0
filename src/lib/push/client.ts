@@ -285,8 +285,24 @@ function activationDeps(
       }
     },
     onStage,
+    onPermissionWait: (stop: () => void) => {
+      stopPermissionWait = stop
+    },
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
   }
+}
+
+// "No box appeared?": end the open permission wait now instead of after the time limit. It never
+// asks again and never cancels the browser's own request, so a late "Allow" is still picked up
+// (permission watch while waiting, and the return / permission-change check afterwards).
+let stopPermissionWait: (() => void) | null = null
+export function stopWaitingForPermission(): boolean {
+  if (!stopPermissionWait) return false
+  trace('permission: stopped waiting', 'the person saw no box')
+  const stop = stopPermissionWait
+  stopPermissionWait = null
+  stop()
+  return true
 }
 
 // MUST be called straight from a click/tap handler: when permission is still needed,
@@ -326,6 +342,7 @@ export async function enablePush(
     return result
   } finally {
     attempt = null
+    stopPermissionWait = null
   }
 }
 

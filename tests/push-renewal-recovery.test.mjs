@@ -503,3 +503,49 @@ test('a fresh registration counts as the daily refresh: no second send at the ne
   await client.refreshOwnDevice(A)
   assert.equal(server.posts.length, 1)
 })
+
+test('"No box appeared?": stops waiting at once, asks nothing more, and a later Allow still finishes', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  cacheStore.clear()
+  browser.permission = 'default'
+  NotificationFake.requestPermission = () => {
+    browser.prompts++
+    return new Promise(() => {}) // the Samsung case: no box, no answer
+  }
+  try {
+    const started = Date.now()
+    const running = client.enablePush(A)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(client.stopWaitingForPermission(), true)
+    const r = await running
+    assert.deepEqual([r.reason, r.stage], ['timeout', 'permission'])
+    assert.ok(Date.now() - started < 2_000, 'not the 15 s limit')
+    assert.equal(
+      client.stopWaitingForPermission(),
+      false,
+      'nothing left to stop',
+    )
+    assert.equal(browser.prompts, 1)
+    assert.equal(server.posts.length, 0)
+    // the person allows it later (box finally answered, or in settings): resumed, no new prompt
+    browser.permission = 'granted'
+    const later = await client.resumeIfOptedIn(A)
+    assert.equal(later.ok, true)
+    assert.equal(browser.prompts, 1)
+    assert.equal(server.posts.length, 1)
+  } finally {
+    NotificationFake.requestPermission = async () => {
+      browser.prompts++
+      return browser.permission
+    }
+  }
+})
+
+test('permission already denied: no waiting at all', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  const started = Date.now()
+  assert.equal((await client.enablePush(A)).reason, 'denied')
+  assert.ok(Date.now() - started < 200)
+  assert.equal(browser.prompts, 0)
+})

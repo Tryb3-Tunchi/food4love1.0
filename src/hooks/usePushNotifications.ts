@@ -16,6 +16,7 @@ import {
   pushSupport,
   PUSH_REGISTERED_EVENT,
   recheckPermission,
+  stopWaitingForPermission,
   rememberOptIn,
   resumeIfOptedIn,
   resyncThisDevice,
@@ -280,6 +281,11 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
   const askAgain = async (): Promise<EnableResult> => turnOn()
 
   // the member opened the steps for allowing notifications: their own request for this device
+  // "No box appeared?": stop waiting now; the panel then shows how to allow notifications
+  const stopWaiting = () => {
+    stopWaitingForPermission()
+  }
+
   const noteOptIn = () => {
     if (userId) rememberOptIn(userId)
   }
@@ -471,6 +477,7 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
     retry,
     askAgain,
     noteOptIn,
+    stopWaiting,
     turnOff,
     removeDevice,
     sendTest,

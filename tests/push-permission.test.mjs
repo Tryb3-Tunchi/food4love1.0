@@ -238,3 +238,52 @@ test('the journey simulator is development-only (404 in production builds)', () 
   )
   assert.match(sim, /SIMULATION/, 'every screen is labelled as a simulation')
 })
+
+test('"No box appeared?" is wired to stop waiting, never to a new request', () => {
+  const ui = readFileSync(
+    join(root, 'src/components/notifications/PushNotificationSettings.tsx'),
+    'utf8',
+  )
+  assert.match(ui, /action === 'stop_waiting'\) push\.stopWaiting\(\)/)
+  const client = readFileSync(join(root, 'src/lib/push/client.ts'), 'utf8')
+  const fn = client.slice(
+    client.indexOf('export function stopWaitingForPermission'),
+  )
+  assert.doesNotMatch(
+    fn.slice(0, fn.indexOf('\n}\n')),
+    /requestPermission|enablePush/,
+  )
+})
+
+test('the success state is compact; help opens and closes', () => {
+  const panel = readFileSync(
+    join(root, 'src/components/notifications/PushDevicePanel.tsx'),
+    'utf8',
+  )
+  assert.match(panel, /aria-expanded=\{showSteps\}/)
+  assert.match(panel, /showSteps \? 'Hide steps' : view\.guideLabel/)
+  assert.match(panel, /if \(view\.state === 'enabled'\)\s*return/)
+  // the page only scrolls when the panel is actually hidden behind the bottom area
+  assert.match(
+    panel,
+    /rect\.top < 0 \|\| rect\.bottom > window\.innerHeight - CLEAR_BOTTOM\)\s*el\.scrollIntoView/,
+  )
+  // opening the steps keeps them above the bottom navigation
+  assert.match(
+    panel,
+    /requestAnimationFrame\(\(\) => keepVisible\(panelRef\.current\)\)/,
+  )
+})
+
+test('browser-setting steps name the site the person is actually on (no hard-coded domain)', () => {
+  const ui = readFileSync(
+    join(root, 'src/components/notifications/PushNotificationSettings.tsx'),
+    'utf8',
+  )
+  assert.match(ui, /site:[\s\S]{0,80}window\.location\.host/)
+  const view = readFileSync(
+    join(root, 'src/lib/push/activationView.ts'),
+    'utf8',
+  )
+  assert.doesNotMatch(view, /food4love\.app|localhost/)
+})

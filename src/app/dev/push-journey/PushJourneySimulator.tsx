@@ -7,6 +7,12 @@
 import { useEffect, useState } from 'react'
 import { PushNotificationSettings } from '@/components/notifications/PushNotificationSettings'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import SettingsPage from '@/app/(app)/settings/page'
+import { BottomNav } from '@/components/layout/BottomNav'
+import { AmbientBackground } from '@/components/ui/AmbientBackground'
+import { HungerModeProvider } from '@/components/providers/HungerModeProviders'
+import { FloatingSupportWidget } from '@/components/support/FloatingSupportWidget'
 import type { Profile } from '@/types/db'
 
 const SIM_USER = '00000000-0000-4000-8000-00000000f00d'
@@ -89,6 +95,15 @@ declare global {
 
 function install(): Sim {
   const params = new URLSearchParams(window.location.search)
+  // dark "Hunger mode" is read by HungerModeProvider from this key
+  try {
+    window.localStorage.setItem(
+      'f4l-hunger',
+      String(params.get('theme') === 'dark'),
+    )
+  } catch {
+    // ignore
+  }
   const device = (params.get('device') as DeviceName) || 'samsung-app'
   const d = DEVICES[device] ?? DEVICES['samsung-app']
   const sim: Sim = {
@@ -346,6 +361,59 @@ function api(sim: Sim, note: (line: string) => void) {
 
 const sim: Sim | null = typeof window === 'undefined' ? null : install()
 
+function SystemBox() {
+  if (!sim?.pendingBox) return null
+  return (
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/40 p-4">
+      <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-xl">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+          Simulated system box
+        </p>
+        <p className="mt-2 text-base font-semibold text-gray-900">
+          Allow Food4Love to send you notifications?
+        </p>
+        <div className="mt-4 grid gap-2">
+          <button
+            type="button"
+            className="rounded-full bg-[#4b8b57] py-2.5 font-semibold text-white"
+            onClick={() => window.__f4lSimApi?.tapAllow()}
+          >
+            Allow
+          </button>
+          <button
+            type="button"
+            className="rounded-full py-2.5 font-semibold text-gray-700"
+            onClick={() => window.__f4lSimApi?.tapBlock()}
+          >
+            Don&apos;t allow
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ?layout=app: the REAL Settings page with the real bottom navigation and the real floating
+// Chef Chi button, as the installed app shows them (the route is reported as /settings so Chef Chi
+// appears exactly as it does there). ?theme=dark: the app's dark "Hunger mode".
+function FullApp() {
+  return (
+    <PathnameContext.Provider value="/settings">
+      <HungerModeProvider>
+        <AmbientBackground>
+          <SettingsPage />
+          <BottomNav />
+        </AmbientBackground>
+      </HungerModeProvider>
+      <FloatingSupportWidget />
+      <div className="pointer-events-none fixed left-2 top-2 z-[80] rounded-full bg-[#111827]/90 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white">
+        SIMULATION
+      </div>
+      <SystemBox />
+    </PathnameContext.Provider>
+  )
+}
+
 export function PushJourneySimulator() {
   const [, setTick] = useState(0)
   const [ready, setReady] = useState(false)
@@ -355,7 +423,9 @@ export function PushJourneySimulator() {
     setReady(true)
   }, [])
   if (!ready || !sim) return null
-  const showLog = new URLSearchParams(window.location.search).get('log') === '1'
+  const params = new URLSearchParams(window.location.search)
+  if (params.get('layout') === 'app') return <FullApp />
+  const showLog = params.get('log') === '1'
   return (
     <main className="mx-auto min-h-screen max-w-md bg-[var(--bg-1,var(--bg))] pb-24">
       <div className="sticky top-0 z-20 bg-[#111827] px-4 py-1.5 text-center text-[11px] font-semibold tracking-wide text-white">
@@ -368,34 +438,7 @@ export function PushJourneySimulator() {
       <div className="mx-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-1,var(--surface,white))]">
         <PushNotificationSettings />
       </div>
-      {sim.pendingBox && (
-        <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-xl">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-              Simulated system box
-            </p>
-            <p className="mt-2 text-base font-semibold text-gray-900">
-              Allow Food4Love to send you notifications?
-            </p>
-            <div className="mt-4 grid gap-2">
-              <button
-                type="button"
-                className="rounded-full bg-[#4b8b57] py-2.5 font-semibold text-white"
-                onClick={() => window.__f4lSimApi?.tapAllow()}
-              >
-                Allow
-              </button>
-              <button
-                type="button"
-                className="rounded-full py-2.5 font-semibold text-gray-700"
-                onClick={() => window.__f4lSimApi?.tapBlock()}
-              >
-                Don&apos;t allow
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <SystemBox />
       {showLog && (
         <pre className="mx-3 mt-3 whitespace-pre-wrap rounded-xl bg-gray-900 p-3 text-[10px] leading-4 text-gray-100">
           {sim.log.join('\n') || 'simulation log'}

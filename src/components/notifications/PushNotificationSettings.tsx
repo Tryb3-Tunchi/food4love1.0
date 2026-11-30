@@ -122,7 +122,7 @@ export function PushNotificationSettings() {
   }
 
   onEnabled.current = () => {
-    toast.success('Notifications are on for this device')
+    toast.success('Enabled on this device')
     if (!allowed) void savePush('enabled', true)
   }
 
@@ -135,6 +135,7 @@ export function PushNotificationSettings() {
     if (action === 'recheck') void push.recheck()
     else if (action === 'ask_again') void push.askAgain()
     else if (action === 'retry') void push.retry()
+    else if (action === 'stop_waiting') push.stopWaiting()
     else void push.turnOn()
   }
 
