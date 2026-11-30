@@ -13,12 +13,14 @@ import {
   pushKeyStatus,
   pushSupport,
   PUSH_REGISTERED_EVENT,
+  recheckPermission,
   resumeIfOptedIn,
   resyncThisDevice,
   wantsPushFor,
 } from '@/lib/push/client'
 import type { PushSupport } from '@/lib/push/support'
 import type { ActivationUiStage } from '@/lib/push/activation'
+import type { RecheckState } from '@/lib/push/activationView'
 
 export interface PushDeliveryState {
   status: string
@@ -79,6 +81,8 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
   const [busyStage, setBusyStage] = useState<ActivationUiStage | null>(null)
   // the last failed attempt stays on screen (not only a toast) until the next attempt or success
   const [lastFailure, setLastFailure] = useState<EnableResult | null>(null)
+  const [recheckResult, setRecheck] = useState<RecheckState>(null)
+  const [askedAgain, setAskedAgain] = useState(false)
   const onEnabledRef = useRef(options.onEnabled)
   onEnabledRef.current = options.onEnabled
   const resyncTried = useRef(false)
@@ -169,29 +173,62 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
   // enablePush() so the permission request still counts as the tap.
   const run = async (
     id: string,
-    resume: boolean,
+    mode: 'tap' | 'resume',
   ): Promise<EnableResult | null> => {
     setBusy(true)
     setLastFailure(null)
+    setRecheck(null)
     try {
-      const result = resume
-        ? await resumeIfOptedIn(id)
-        : await enablePush(id, setBusyStage)
-      if (result && !result.ok && result.reason !== 'in_progress')
-        setLastFailure(result)
-      if (result?.ok) onEnabledRef.current?.()
+      const result =
+        mode === 'resume'
+          ? await resumeIfOptedIn(id)
+          : await enablePush(id, setBusyStage)
+      settle(result)
       return result
     } finally {
-      setBusy(false)
-      setBusyStage(null)
-      void refreshLocal().catch(() => undefined)
-      void reloadDevices()
+      release()
+    }
+  }
+  const settle = (result: EnableResult | null) => {
+    if (result && !result.ok && result.reason !== 'in_progress')
+      setLastFailure(result)
+    if (result?.ok) onEnabledRef.current?.()
+  }
+  const release = () => {
+    setBusy(false)
+    setBusyStage(null)
+    void refreshLocal().catch(() => undefined)
+    void reloadDevices()
+  }
+
+  // Enable (first tap) and Try again (a failure that was not about permission): the same request,
+  // which asks for permission only if it was never decided.
+  const turnOn = async (): Promise<EnableResult> => {
+    if (!userId) return { ok: false, reason: 'failed' }
+    return (await run(userId, 'tap')) ?? { ok: false, reason: 'failed' }
+  }
+
+  // Check again: READ the permission, never ask. Granted -> finish setup; otherwise explain.
+  const recheck = async (): Promise<void> => {
+    if (!userId || busyRef.current) return
+    setBusy(true)
+    try {
+      const outcome = await recheckPermission(userId, setBusyStage)
+      if (outcome.kind === 'granted') {
+        setRecheck(null)
+        setLastFailure(null)
+        settle(outcome.result)
+      } else if (outcome.kind !== 'unsupported') setRecheck(outcome.kind)
+    } finally {
+      release()
     }
   }
 
-  const turnOn = async (): Promise<EnableResult> => {
-    if (!userId) return { ok: false, reason: 'failed' }
-    return (await run(userId, false)) ?? { ok: false, reason: 'failed' }
+  // Ask me again: a fresh request from its own tap, offered only while permission is undecided,
+  // and only once per visit, so a phone that suppresses the prompt cannot trap anyone in a loop.
+  const askAgain = async (): Promise<EnableResult> => {
+    setAskedAgain(true)
+    return turnOn()
   }
 
   // Coming back to Food4Love (from the phone's settings, another app, the lock screen): re-read the
@@ -210,7 +247,7 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
         Notification.permission !== 'granted'
       )
         return
-      void run(userId, true)
+      void run(userId, 'resume')
     }
     document.addEventListener('visibilitychange', check)
     window.addEventListener('focus', check)
@@ -293,10 +330,17 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
   const thisDevice = serverDevices?.find((d) => d.id === thisDeviceId)
   return {
     support,
+    // local evidence only (subscription + stored id); the panel also needs serverConfirmed
     onHere,
+    // the server lists this device for this account. null while loading; a failed load counts as
+    // "not confirmed", so an old local id alone never shows as connected
+    serverConfirmed: devices.isError ? false : serverKnowsThisDevice,
+    shownHere: lastShownAt !== null,
     busy,
     busyStage,
     lastFailure,
+    recheckResult,
+    mayAskAgain: !askedAgain,
     permission,
     devices: serverDevices ?? [],
     devicesError: devices.isError,
@@ -322,6 +366,8 @@ export function usePushNotifications(options: { onEnabled?: () => void } = {}) {
       await reloadDevices()
     },
     turnOn,
+    recheck,
+    askAgain,
     turnOff,
     removeDevice,
     sendTest,

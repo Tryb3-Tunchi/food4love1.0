@@ -72,9 +72,9 @@ export class RegisterError extends Error {
 export type ActivationUiStage = 'permission' | 'permission_slow' | 'setting_up'
 
 export const ACTIVATION_TIMEOUTS = {
-  permission: 30_000,
+  permission: 15_000,
   // still no answer after this long: explain what to do if no permission box is visible
-  permission_hint: 6_000,
+  permission_hint: 4_000,
   service_worker: 8_000,
   subscription: 15_000, // the push service (FCM/APNs/Mozilla) can be slow on mobile networks
   server: 12_000,
@@ -266,7 +266,7 @@ export async function runActivation<Reg, Sub>(
 }
 
 export const ALLOW_IN_SETTINGS =
-  'Allow notifications for Food4Love in your phone settings (Android: Settings > Apps > Food4Love > Notifications. iPhone: Settings > Notifications > Food4Love), then come back and tap the button again.'
+  'Allow notifications for Food4Love in your phone settings, then come back to Food4Love.'
 
 // What the member sees for each outcome (plain language; reflects the real failure).
 export function activationMessage(result: ActivationResult): string {
