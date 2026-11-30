@@ -172,7 +172,11 @@ test('client uses the Promise API, not the deprecated callback; UI shows the hin
   )
   // the slow-permission hint now comes from deviceView (push-activation-view.test.mjs)
   assert.match(ui, /busyStage: push\.busyStage/)
-  assert.match(ui, /view\.guide\.map/)
+  const panel = readFileSync(
+    join(root, 'src/components/notifications/PushDevicePanel.tsx'),
+    'utf8',
+  )
+  assert.match(panel, /view\.guide\.map/)
 })
 
 test('the reported defect: "Check again" is wired to recheck, which never requests permission', () => {
@@ -193,10 +197,20 @@ test('the reported defect: "Check again" is wired to recheck, which never reques
   )
   const recheck = hook.slice(
     hook.indexOf('const recheck = async'),
-    hook.indexOf('const askAgain = async'),
+    hook.indexOf('const retry = async'),
   )
   assert.match(recheck, /recheckPermission\(userId, setBusyStage\)/)
   assert.doesNotMatch(recheck, /turnOn|requestPermission/)
+  // Try again can never turn into a permission request: without "granted" it only re-checks
+  assert.match(ui, /action === 'retry'\) void push\.retry\(\)/)
+  const retry = hook.slice(
+    hook.indexOf('const retry = async'),
+    hook.indexOf('const askAgain = async'),
+  )
+  assert.match(
+    retry,
+    /Notification\.permission === 'granted'\s*\)?\s*await turnOn\(\)\s*else await recheck\(\)/,
+  )
   const client = readFileSync(join(root, 'src/lib/push/client.ts'), 'utf8')
   const body = client.slice(
     client.indexOf('export async function recheckPermission'),
@@ -207,4 +221,69 @@ test('the reported defect: "Check again" is wired to recheck, which never reques
     /requestPermission/,
     'reads Notification.permission only',
   )
+})
+
+test('the journey simulator is development-only (404 in production builds)', () => {
+  const page = readFileSync(
+    join(root, 'src/app/dev/push-journey/page.tsx'),
+    'utf8',
+  )
+  assert.match(
+    page,
+    /if \(process\.env\.NODE_ENV === 'production'\) notFound\(\)/,
+  )
+  const sim = readFileSync(
+    join(root, 'src/app/dev/push-journey/PushJourneySimulator.tsx'),
+    'utf8',
+  )
+  assert.match(sim, /SIMULATION/, 'every screen is labelled as a simulation')
+})
+
+test('"No box appeared?" is wired to stop waiting, never to a new request', () => {
+  const ui = readFileSync(
+    join(root, 'src/components/notifications/PushNotificationSettings.tsx'),
+    'utf8',
+  )
+  assert.match(ui, /action === 'stop_waiting'\) push\.stopWaiting\(\)/)
+  const client = readFileSync(join(root, 'src/lib/push/client.ts'), 'utf8')
+  const fn = client.slice(
+    client.indexOf('export function stopWaitingForPermission'),
+  )
+  assert.doesNotMatch(
+    fn.slice(0, fn.indexOf('\n}\n')),
+    /requestPermission|enablePush/,
+  )
+})
+
+test('the success state is compact; help opens and closes', () => {
+  const panel = readFileSync(
+    join(root, 'src/components/notifications/PushDevicePanel.tsx'),
+    'utf8',
+  )
+  assert.match(panel, /aria-expanded=\{showSteps\}/)
+  assert.match(panel, /showSteps \? 'Hide steps' : view\.guideLabel/)
+  assert.match(panel, /if \(view\.state === 'enabled'\)\s*return/)
+  // the page only scrolls when the panel is actually hidden behind the bottom area
+  assert.match(
+    panel,
+    /rect\.top < 0 \|\| rect\.bottom > window\.innerHeight - CLEAR_BOTTOM\)\s*el\.scrollIntoView/,
+  )
+  // opening the steps keeps them above the bottom navigation
+  assert.match(
+    panel,
+    /requestAnimationFrame\(\(\) => keepVisible\(panelRef\.current\)\)/,
+  )
+})
+
+test('browser-setting steps name the site the person is actually on (no hard-coded domain)', () => {
+  const ui = readFileSync(
+    join(root, 'src/components/notifications/PushNotificationSettings.tsx'),
+    'utf8',
+  )
+  assert.match(ui, /site:[\s\S]{0,80}window\.location\.host/)
+  const view = readFileSync(
+    join(root, 'src/lib/push/activationView.ts'),
+    'utf8',
+  )
+  assert.doesNotMatch(view, /food4love\.app|localhost/)
 })
