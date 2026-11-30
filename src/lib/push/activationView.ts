@@ -6,8 +6,16 @@
 // has no supported way to open its own Android or iPhone notification settings: Android settings
 // screens are not "browsable", so Chrome refuses intent: links to them, and they would also need the
 // WebAPK's generated package name, which a page cannot read. iOS has no settings link for web apps.
-// So blocked states show short device-specific steps (behind one tap) and the app re-checks by
-// itself when the person comes back.
+// So blocked states show short device-specific steps and the app re-checks by itself on return.
+//
+// Android has TWO switches, and the page can only read the browser's one:
+//   1. the phone's per-app switch (App info > Notifications), and
+//   2. the browser's site permission for Food4Love (Chrome / Samsung Internet site settings).
+// The first blocked screen points at (1). If the person comes back and the browser STILL reports
+// "blocked" (or keeps suppressing the request), the next screen points at (2) instead of repeating
+// a step they have already done.
+//
+// Decisions use the LIVE permission: once it reads "granted", old permission warnings disappear.
 
 import type { ActivationResult, ActivationUiStage } from '@/lib/push/activation'
 import { activationMessage } from '@/lib/push/activation'
@@ -27,13 +35,16 @@ export type DeviceState =
 export type DeviceKind =
   'android_app' | 'android_browser' | 'iphone_app' | 'computer'
 
-// enable:  first tap (asks for permission only if it was never decided)
-// recheck: READS the permission only, never asks (the old button re-asked and looped)
-// retry:   run setup again after a failure that was not about permission
-// ask_again: a fresh, explicit permission request, offered only when permission is undecided
+export type BrowserFamily = 'chrome' | 'samsung' | 'safari' | 'other'
+
+// enable:    first tap (asks for permission only if it was never decided)
+// recheck:   READS the permission only, never asks
+// retry:     setup again after a failure that was not about permission (never asks: permission
+//            is already granted whenever this is offered)
+// ask_again: a fresh, explicit permission request, offered only while permission is undecided
 export type DeviceAction = 'enable' | 'retry' | 'recheck' | 'ask_again'
 
-// Result of the last "Check again" (null = not checked since the last attempt)
+// Result of the last "Check again" / return to the app (null = not checked since the last attempt)
 export type RecheckState = 'denied' | 'still_default' | null
 
 export interface DeviceViewInput {
@@ -44,12 +55,14 @@ export interface DeviceViewInput {
   serverConfirmed: boolean | null // the server lists this device for this account (null = loading)
   busy: boolean
   busyStage: ActivationUiStage | null
-  permission: 'default' | 'granted' | 'denied' | null
+  permission: 'default' | 'granted' | 'denied' | null // LIVE value
   lastFailure: ActivationResult | null
   recheck: RecheckState
+  permissionFailures: number // permission-related failures since this screen opened
   shownHere: boolean // a Food4Love notification was really displayed on this device
-  mayAskAgain: boolean // false once "Ask me again" was used this visit: no request loops
   device: DeviceKind
+  browser: BrowserFamily
+  site: string // this site's host name, shown in browser-setting steps
 }
 
 export interface DeviceView {
@@ -58,8 +71,7 @@ export interface DeviceView {
   body: string
   action: DeviceAction | null
   actionLabel: string | null
-  secondary: { action: DeviceAction; label: string } | null
-  guide: string[] | null // numbered steps for changing a phone setting
+  guide: string[] | null // numbered steps for changing a setting
   guideOpen: boolean // false: the steps sit behind a "How do I allow them?" tap
   important: boolean // keep on screen (scroll into view, announce politely)
 }
@@ -71,8 +83,16 @@ export function deviceKind(platform: string, installed: boolean): DeviceKind {
   return 'computer'
 }
 
+export function browserFamily(userAgent: string): BrowserFamily {
+  if (/SamsungBrowser\//.test(userAgent)) return 'samsung'
+  if (/(Chrome|CriOS)\//.test(userAgent)) return 'chrome'
+  if (/Safari\//.test(userAgent)) return 'safari'
+  return 'other'
+}
+
 const COME_BACK = 'Come back here. Food4Love finishes setting up by itself.'
 
+// Level 1: the phone's own switch for Food4Love (or the browser's, outside an installed app)
 export function allowGuide(device: DeviceKind): string[] {
   switch (device) {
     case 'android_app':
@@ -102,6 +122,37 @@ export function allowGuide(device: DeviceKind): string[] {
   }
 }
 
+// Level 2: the browser's site permission (Android only has two levels; iPhone has one)
+export function siteGuide(
+  device: DeviceKind,
+  browser: BrowserFamily,
+  site: string,
+): string[] {
+  if (device === 'iphone_app' || device === 'computer')
+    return allowGuide(device)
+  if (browser === 'samsung')
+    return [
+      'Open Samsung Internet, tap the menu (three lines), then Settings.',
+      'Tap Sites and downloads, then Notifications.',
+      `Find ${site} and allow it.`,
+      COME_BACK,
+    ]
+  return [
+    'Open Chrome, tap the menu (three dots), then Settings.',
+    'Tap Site settings, then Notifications.',
+    `Find ${site} and set it to Allow.`,
+    COME_BACK,
+  ]
+}
+
+function browserName(browser: BrowserFamily) {
+  return browser === 'samsung'
+    ? 'Samsung Internet'
+    : browser === 'chrome'
+      ? 'Chrome'
+      : 'Your browser'
+}
+
 function whereToAllow(device: DeviceKind) {
   if (device === 'iphone_app')
     return 'Allow notifications for Food4Love in iPhone Settings.'
@@ -110,11 +161,12 @@ function whereToAllow(device: DeviceKind) {
   return 'Allow notifications for this site in your browser settings.'
 }
 
-function blockedByPermission(result: ActivationResult | null) {
+export function isPermissionFailure(result: ActivationResult | null) {
   if (!result || result.ok) return false
   return (
     result.reason === 'denied' ||
     result.reason === 'no_prompt' ||
+    result.reason === 'dismissed' ||
     (result.reason === 'timeout' && result.stage === 'permission')
   )
 }
@@ -123,7 +175,6 @@ export function deviceView(input: DeviceViewInput): DeviceView {
   const none = {
     action: null,
     actionLabel: null,
-    secondary: null,
     guide: null,
     guideOpen: false,
     important: false,
@@ -143,10 +194,10 @@ export function deviceView(input: DeviceViewInput): DeviceView {
   if (input.onHere && input.serverConfirmed === true)
     return {
       state: 'enabled',
-      title: 'Notifications are set up on this device',
+      title: 'Notifications are on',
       body: input.shownHere
-        ? 'Food4Love alerts have appeared on this device.'
-        : 'Send a test to check that alerts appear on this device.',
+        ? 'Alerts have appeared on this device.'
+        : 'This device is registered. Send a test to see an alert appear.',
       ...none,
     }
   if (input.support === 'needs-install-ios')
@@ -201,6 +252,7 @@ export function deviceView(input: DeviceViewInput): DeviceView {
         body: `Your phone may be blocking it. ${whereToAllow(input.device)}`,
         ...none,
         guide: allowGuide(input.device),
+        guideOpen: false,
         important: true,
       }
     return {
@@ -212,50 +264,92 @@ export function deviceView(input: DeviceViewInput): DeviceView {
     }
   }
 
+  const failure = input.lastFailure
+  const granted = input.permission === 'granted'
+
+  // Permission reads "granted" but the phone still refused to set up alerts (Android's per-app
+  // switch is the usual cause). Try again never asks for permission here: it is already granted.
   if (
-    input.permission === 'denied' ||
-    input.recheck !== null ||
-    blockedByPermission(input.lastFailure)
-  ) {
-    const blocked = {
-      state: 'blocked' as const,
-      action: 'recheck' as const,
-      actionLabel: 'Check again',
-      secondary: null,
-      guide: allowGuide(input.device),
+    granted &&
+    failure &&
+    !failure.ok &&
+    failure.reason === 'subscribe_refused'
+  )
+    return {
+      state: 'blocked',
+      title: 'Your phone is still blocking alerts',
+      body: activationMessage(failure),
+      action: 'retry',
+      actionLabel: 'Try again',
+      guide:
+        input.device === 'android_app'
+          ? allowGuide('android_app')
+          : siteGuide(input.device, input.browser, input.site),
+      guideOpen: true,
       important: true,
     }
-    if (input.recheck === 'still_default' && input.permission !== 'denied')
-      // neither allowed nor blocked: a fresh request is possible, but only from its own tap
+
+  // Permission problems only while the LIVE permission is not granted.
+  if (
+    !granted &&
+    (input.permission === 'denied' ||
+      input.recheck !== null ||
+      isPermissionFailure(failure))
+  ) {
+    const undecided = input.permission === 'default'
+    // undecided again (back from settings, or the box was closed): ask once more, from a tap
+    if (
+      undecided &&
+      input.permissionFailures < 2 &&
+      (input.recheck === 'still_default' ||
+        (failure && !failure.ok && failure.reason === 'dismissed'))
+    )
       return {
-        ...blocked,
-        title: 'Not allowed yet',
-        body: `${whereToAllow(input.device)} If you just did, close Food4Love completely and open it again.`,
-        secondary: input.mayAskAgain
-          ? { action: 'ask_again', label: 'Ask me again' }
-          : null,
-        guideOpen: true,
+        state: 'blocked',
+        title: 'One more step',
+        body: 'Tap Allow notifications, then choose Allow.',
+        action: 'ask_again',
+        actionLabel: 'Allow notifications',
+        guide: null,
+        guideOpen: false,
+        important: true,
       }
-    if (input.recheck === 'denied')
+    // the first step did not change what the browser reports: point at the browser's setting
+    if (
+      input.recheck === 'denied' ||
+      (undecided && input.permissionFailures >= 2)
+    )
       return {
-        ...blocked,
-        title: 'Still turned off',
-        body: whereToAllow(input.device),
+        state: 'blocked',
+        title: 'Still blocked',
+        body:
+          input.device === 'android_app' || input.device === 'android_browser'
+            ? `Your phone setting may already be on. ${browserName(input.browser)} is still blocking notifications for Food4Love.`
+            : whereToAllow(input.device),
+        action: 'recheck',
+        actionLabel: 'Check again',
+        guide: siteGuide(input.device, input.browser, input.site),
         guideOpen: true,
+        important: true,
       }
     return {
-      ...blocked,
+      state: 'blocked',
       title: 'Notifications need permission',
       body: whereToAllow(input.device),
+      action: 'recheck',
+      actionLabel: 'Check again',
+      guide: allowGuide(input.device),
       guideOpen: false,
+      important: true,
     }
   }
 
-  if (input.lastFailure && !input.lastFailure.ok)
+  // a genuine setup failure (permission is granted, or the failure was not about permission)
+  if (failure && !failure.ok && !isPermissionFailure(failure))
     return {
       state: 'failed',
       title: 'Notifications could not be set up',
-      body: activationMessage(input.lastFailure),
+      body: activationMessage(failure),
       ...none,
       action: 'retry',
       actionLabel: 'Try again',

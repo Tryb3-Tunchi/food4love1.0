@@ -25,9 +25,11 @@ const TONE: Record<StageState, string> = {
 export function PushDiagnosticsPanel({
   input,
   onRefresh,
+  onCopyReport,
 }: {
   input: PushDiagnosticInput
   onRefresh: () => void
+  onCopyReport?: () => void // copies a text report of every activation signal on this device
 }) {
   const stages = pushDiagnostics(input)
   return (
@@ -62,13 +64,24 @@ export function PushDiagnosticsPanel({
           )
         })}
       </ol>
-      <button
-        type="button"
-        onClick={onRefresh}
-        className="mt-3 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
-      >
-        Check again
-      </button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+        >
+          Refresh
+        </button>
+        {onCopyReport && (
+          <button
+            type="button"
+            onClick={onCopyReport}
+            className="rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+          >
+            Copy device report
+          </button>
+        )}
+      </div>
     </details>
   )
 }

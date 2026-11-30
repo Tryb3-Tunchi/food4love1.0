@@ -25,8 +25,10 @@ export type ActivationFailure =
   | { reason: 'not_enrolled' }
   | { reason: 'enrollment_unavailable' }
   | { reason: 'service_unavailable' }
+  | { reason: 'subscribe_refused'; detail?: string } // permission reads granted, phone still refuses
+  | { reason: 'push_service_unavailable'; detail?: string } // the phone's push service is unreachable
   | { reason: 'timeout'; stage: ActivationStage }
-  | { reason: 'register_failed'; status?: number }
+  | { reason: 'register_failed'; status?: number; detail?: string }
   | { reason: 'account_changed' }
   | { reason: 'in_progress' }
   | { reason: 'failed'; message?: string }
@@ -106,9 +108,43 @@ function failureFromRegister(error: unknown): ActivationFailure {
     if (error.code === 'account_changed') return { reason: 'account_changed' }
     if (error.code === 'enrollment_unavailable')
       return { reason: 'enrollment_unavailable' }
-    return { reason: 'register_failed', status: error.status }
+    return {
+      reason: 'register_failed',
+      status: error.status,
+      detail: error.code,
+    }
   }
-  return { reason: 'register_failed' }
+  return { reason: 'register_failed', detail: errorSummary(error) }
+}
+
+// The browser's own reason for refusing subscribe() is KEPT (it used to be thrown away, so a
+// refusal on a real phone could not be told apart from any other failure):
+//  * NotAllowedError: the browser or the phone still blocks notifications for this app, even when
+//    the page's permission reads "granted" (e.g. Android's per-app switch, Chrome's site setting);
+//  * AbortError: the phone's push service could not be reached (no connection, Google Play
+//    services missing or restricted).
+export function errorSummary(error: unknown): string {
+  if (error && typeof error === 'object') {
+    const e = error as { name?: unknown; message?: unknown }
+    const name = typeof e.name === 'string' ? e.name : 'Error'
+    const message = typeof e.message === 'string' ? e.message : ''
+    // never an address or key: only the browser's short reason
+    return `${name}: ${message}`
+      .replace(/https?:\/\/\S+/g, '[url]')
+      .slice(0, 160)
+  }
+  return String(error).slice(0, 160)
+}
+function failureFromSubscribe(error: unknown): ActivationFailure {
+  const detail = errorSummary(error)
+  const name =
+    error && typeof error === 'object'
+      ? (error as { name?: unknown }).name
+      : undefined
+  if (name === 'NotAllowedError') return { reason: 'subscribe_refused', detail }
+  if (name === 'AbortError')
+    return { reason: 'push_service_unavailable', detail }
+  return { reason: 'failed', message: `subscribe: ${detail}` }
 }
 
 export async function runActivation<Reg, Sub>(
@@ -204,8 +240,12 @@ export async function runActivation<Reg, Sub>(
   if (subscription) reused = true
   else {
     const pending = deps.subscribe(reg)
+    let refusal: unknown = null
     const made = await within(
-      pending.catch(() => null),
+      pending.catch((error: unknown) => {
+        refusal = error
+        return null
+      }),
       limit(timeouts.subscription),
       deps.setTimer,
     )
@@ -236,8 +276,7 @@ export async function runActivation<Reg, Sub>(
         .catch(() => undefined)
       return { ok: false, reason: 'timeout', stage: 'subscription' }
     }
-    if (!made)
-      return { ok: false, reason: 'failed', message: 'subscribe_rejected' }
+    if (!made) return { ok: false, ...failureFromSubscribe(refusal) }
     subscription = made
   }
 
@@ -286,22 +325,26 @@ export function activationMessage(result: ActivationResult): string {
     case 'enrollment_unavailable':
       return 'Could not check notification access. Please try again in a moment.'
     case 'service_unavailable':
-      return 'The Food4Love background service is not ready on this device. Close Food4Love completely, open it again and retry.'
+      return 'Food4Love is still starting up on this device. Close it completely, open it again and try again.'
+    case 'subscribe_refused':
+      return 'Permission looks allowed, but this device is still blocking Food4Love notifications.'
+    case 'push_service_unavailable':
+      return "Your phone's notification service could not be reached. Check your internet connection and try again."
     case 'timeout':
       return result.stage === 'permission'
         ? `No answer to the permission request. If no permission box appeared, your phone is hiding it. ${ALLOW_IN_SETTINGS}`
         : result.stage === 'service_worker'
-          ? 'The Food4Love background service took too long to start. Close Food4Love completely, open it again and retry.'
+          ? 'Food4Love took too long to start up on this device. Close it completely, open it again and try again.'
           : result.stage === 'subscription'
-            ? 'Your device took too long to set up notifications (connection timed out). Please retry; if it finishes in the background we will turn them on automatically.'
-            : 'Connection timed out while registering this device. Please retry.'
+            ? 'Your phone took too long to answer. Try again; if it finishes later, notifications turn on by themselves.'
+            : 'The connection timed out while saving this device. Try again.'
     case 'account_changed':
       return 'You signed in with a different account while notifications were being turned on. Nothing was changed; please try again.'
     case 'in_progress':
       return 'Notifications are already being turned on. Please wait a moment.'
     case 'register_failed':
-      return 'Unable to register this device. Please retry.'
+      return 'Food4Love could not save this device just now. Try again in a moment.'
     default:
-      return 'Could not turn on notifications. Please retry.'
+      return 'Notifications could not be turned on just now. Try again in a moment.'
   }
 }
