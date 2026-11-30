@@ -15,11 +15,14 @@ import {
   distinctCount,
   fetchRows,
   flowMetric,
+  headCount,
   metric,
   realUsers,
   topCounts,
   type Admin,
 } from './core'
+import { getVisitorStats } from './visitorStats'
+import { collectionState } from '../visitorMath'
 
 export interface SessionRow {
   id: string
@@ -81,7 +84,27 @@ export async function getVisitors(admin: Admin, range: ResolvedRange) {
   const tables: Record<string, { key: string; count: number }[]> = {}
   const tasks: Promise<void>[] = []
   const set = (key: string, build: () => Promise<Metric>) =>
-    tasks.push(metric(build).then((m) => void (metrics[key] = m)))
+    tasks.push(
+      metric(async () => fastMetric(key) ?? build()).then(
+        (m) => void (metrics[key] = m),
+      ),
+    )
+
+  // The headline visitor figures come from database-side counts (exact at any size) when the aggregate
+  // functions are installed. Otherwise the earlier row-based calculation below is used, unchanged.
+  const fast = await getVisitorStats(admin, range).catch(() => null)
+  const FAST_KEYS = new Set([
+    'visits',
+    'uniqueVisitors',
+    'firstTime',
+    'returning',
+    'visitorsToday',
+    'visitorsWeek',
+    'visitorsMonth',
+    'pageViews',
+  ])
+  const fastMetric = (key: string): Metric | undefined =>
+    fast && fast.available && FAST_KEYS.has(key) ? fast.metrics[key] : undefined
 
   let sessions: Awaited<ReturnType<typeof loadSessions>> | null = null
   let views: Awaited<ReturnType<typeof loadEvents>> | null = null
@@ -100,9 +123,18 @@ export async function getVisitors(admin: Admin, range: ResolvedRange) {
     available = false
   }
   if (!available || !sessions || !views || !signups) {
+    const enabled = process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === 'true'
     return {
       range,
       available: false as const,
+      collection: {
+        state: collectionState({
+          enabled,
+          readFailed: true,
+          totalRecordedVisits: null,
+        }),
+        enabled,
+      },
       reason:
         'Visitor analytics is not collecting yet. Apply the analytics migration; visits are recorded from people who accept the privacy banner.',
     }
@@ -111,13 +143,12 @@ export async function getVisitors(admin: Admin, range: ResolvedRange) {
   const v = views
   const sg = signups
 
-  const prevVisits = await countSeries(
-    admin,
-    'analytics_sessions',
-    range,
-    undefined,
-    { column: 'started_at' },
-  ).catch(() => null)
+  // (only needed by the earlier calculation; the database-side figures bring their own comparison)
+  const prevVisits = fast?.available
+    ? null
+    : await countSeries(admin, 'analytics_sessions', range, undefined, {
+        column: 'started_at',
+      }).catch(() => null)
 
   set('visits', async () =>
     okMetric(
@@ -270,10 +301,29 @@ export async function getVisitors(admin: Admin, range: ResolvedRange) {
   const returningSignedIn = distinctCount(
     s.rows.filter((r) => r.user_id && r.is_returning).map((r) => r.user_id),
   )
+  const enabled = process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === 'true'
+  const collection =
+    fast && fast.available
+      ? fast.collection
+      : {
+          state: collectionState({
+            enabled,
+            readFailed: false,
+            totalRecordedVisits: await headCount(admin, 'analytics_sessions', {
+              column: 'started_at',
+            }).catch(() => null),
+          }),
+          enabled,
+          firstRecordedAt: null,
+          lastRecordedAt: null,
+        }
   return {
     range,
     available: true as const,
-    analyticsEnabled: process.env.NEXT_PUBLIC_ANALYTICS_ENABLED === 'true',
+    analyticsEnabled: enabled,
+    collection,
+    // false while the earlier, row-based figures are in use (they cover at most the latest 20,000 records)
+    exactCounts: Boolean(fast && fast.available),
     truncated: s.truncated || v.truncated,
     metrics,
     tables,

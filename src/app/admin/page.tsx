@@ -32,11 +32,33 @@ import {
   useAdminData,
   useRangeState,
 } from '@/components/admin/intelligence/kit'
+import type { CollectionState } from '@/lib/admin/intelligence/visitorMath'
+import { CollectionStatus } from '@/components/admin/intelligence/CollectionStatus'
+
+interface VisitorCollection {
+  state: CollectionState
+  enabled: boolean
+  lastRecordedAt?: string | null
+}
+
+// The light, database-side visitor figures that refresh by themselves (see visitorStats.ts).
+type VisitorStats =
+  | {
+      available: false
+      cause?: 'missing' | 'error'
+      collection: VisitorCollection
+    }
+  | {
+      available: true
+      collection: VisitorCollection
+      metrics: Record<string, Metric>
+    }
 
 interface Overview {
   range: ResolvedRange
   metrics: Record<string, Metric>
   analyticsEnabled: boolean
+  collection?: VisitorCollection | null
   generatedAt: string
 }
 
@@ -46,6 +68,19 @@ export default function ExecutiveDashboard() {
     'intelligence/overview',
     params,
   )
+  // Polled every 30 seconds while the tab is visible: cheap database-side counts, cached on the server.
+  const stats = useAdminData<VisitorStats>(
+    'intelligence/visitor-stats',
+    params,
+    30_000,
+  )
+  const fresh = stats.data && stats.data.available ? stats.data : null
+  // A database error in the exact counts must be visible even though the older figures can still be shown.
+  const degraded =
+    stats.data && !stats.data.available && stats.data.cause === 'error'
+  const collection = degraded
+    ? stats.data?.collection
+    : (fresh?.collection ?? data?.collection ?? stats.data?.collection)
   const router = useRouter()
   // Staff without analytics access keep landing where they always have: the
   // original dashboard (now "Needs attention"). Nothing changes for them.
@@ -53,6 +88,8 @@ export default function ExecutiveDashboard() {
     if (error === 'Forbidden') router.replace('/admin/operations')
   }, [error, router])
   const m = data?.metrics
+  const pick = (key: string): Metric | undefined =>
+    fresh?.metrics[key] ?? m?.[key]
   const visitsOff =
     m?.visits?.status === 'unavailable' || data?.analyticsEnabled === false
 
@@ -88,22 +125,29 @@ export default function ExecutiveDashboard() {
 
       {m && (
         <>
-          {visitsOff && (
-            <div
-              role="status"
-              className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm"
-            >
-              <p className="font-semibold text-amber-600">
-                Visitor tracking is not switched on yet
-              </p>
-              <p className="mt-1 text-[var(--admin-muted)]">
-                Account, waitlist, match and message figures below are real and
-                complete. Visits, unique visitors and online-now need the
-                analytics database migration applied AND the analytics switch
-                turned on, then they fill in from that day onward. Earlier
-                visits cannot be recovered because they were never recorded.
-              </p>
-            </div>
+          {collection ? (
+            <CollectionStatus
+              state={collection.state}
+              lastRecordedAt={collection.lastRecordedAt}
+              live={Boolean(fresh)}
+            />
+          ) : (
+            visitsOff && (
+              <div
+                role="status"
+                className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm"
+              >
+                <p className="font-semibold text-amber-600">
+                  Visitor tracking is not switched on yet
+                </p>
+                <p className="mt-1 text-[var(--admin-muted)]">
+                  Visits, unique visitors and online-now need the analytics
+                  database migration applied AND the analytics switch turned on.
+                  Earlier visits cannot be recovered because they were never
+                  recorded.
+                </p>
+              </div>
+            )
           )}
 
           <Section
@@ -126,24 +170,32 @@ export default function ExecutiveDashboard() {
             />
             <MetricCard
               label="Website visits"
-              metric={m.visits}
+              metric={pick('visits')}
               icon={Eye}
               href="/admin/analytics/visitors"
               mode="total"
             />
             <MetricCard
               label="Unique visitors"
-              metric={m.uniqueVisitors}
+              metric={pick('uniqueVisitors')}
               icon={UsersRound}
               href="/admin/analytics/visitors"
               mode="total"
             />
             <MetricCard
               label="Online now"
-              metric={m.activeNow}
+              metric={pick('onlineNow') ?? m.activeNow}
               icon={Radio}
               href="/admin/live"
             />
+            {(fresh || m.membersOnline) && (
+              <MetricCard
+                label="Members online now"
+                metric={pick('membersOnline')}
+                icon={Users}
+                href="/admin/live"
+              />
+            )}
           </Section>
 
           <Section

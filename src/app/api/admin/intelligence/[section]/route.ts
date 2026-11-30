@@ -8,6 +8,12 @@ import {
 import { resolveRange } from '@/lib/admin/intelligence/dateRange'
 import { getOverview } from '@/lib/admin/intelligence/server/overview'
 import { getLive } from '@/lib/admin/intelligence/server/live'
+import { getVisitorStats } from '@/lib/admin/intelligence/server/visitorStats'
+import {
+  TtlCache,
+  sectionCacheKey,
+  sectionTtlMs,
+} from '@/lib/admin/intelligence/statsCache'
 import {
   getAcquisition,
   getGeography,
@@ -33,6 +39,8 @@ const REQUIRED: Record<string, AdminPermission> = {
   overview: 'analytics:view',
   live: 'analytics:view',
   visitors: 'analytics:view',
+  // light, database-side counts: the only section the dashboard polls
+  'visitor-stats': 'analytics:view',
   geography: 'analytics:view',
   acquisition: 'analytics:view',
   engagement: 'analytics:view',
@@ -43,9 +51,17 @@ const REQUIRED: Record<string, AdminPermission> = {
   health: 'system:view',
 }
 
-// A short per-instance cache protects the database from refresh bursts.
-const CACHE_MS = 30_000
-const cache = new Map<string, { at: number; body: unknown }>()
+// A short per-instance cache protects the database from refresh bursts. The key (statsCache.ts) leaves out
+// the end time of rolling ranges such as "today" and "30d"; it changes on every request, so including it
+// meant these requests never hit the cache. How long each section may be reused is in sectionTtlMs().
+const caches = new Map<string, TtlCache<unknown>>()
+const cacheFor = (section: string) => {
+  const ttl = sectionTtlMs(section)
+  if (ttl <= 0) return null
+  let c = caches.get(section)
+  if (!c) caches.set(section, (c = new TtlCache<unknown>(ttl)))
+  return c
+}
 
 export async function GET(
   request: NextRequest,
@@ -85,11 +101,18 @@ export async function GET(
     adminPermissionsOf(actor),
     'presence:view',
   )
-  const key = [section, range.preset, range.from, range.to, country].join('|')
-  const cacheable = section !== 'live'
-  const hit = cacheable ? cache.get(key) : undefined
-  if (hit && Date.now() - hit.at < CACHE_MS) {
-    return NextResponse.json(hit.body, {
+  const key = sectionCacheKey({
+    section,
+    preset: range.preset,
+    from: range.from,
+    to: range.to,
+    requestedTo: search.get('to'),
+    country,
+  })
+  const sectionCache = cacheFor(section)
+  const hit = sectionCache?.get(key)
+  if (hit !== undefined) {
+    return NextResponse.json(hit, {
       headers: { 'Cache-Control': 'no-store' },
     })
   }
@@ -105,6 +128,9 @@ export async function GET(
         break
       case 'visitors':
         body = await getVisitors(admin, range)
+        break
+      case 'visitor-stats':
+        body = await getVisitorStats(admin, range)
         break
       case 'geography':
         body = await getGeography(admin, range, country)
@@ -130,8 +156,7 @@ export async function GET(
       default:
         body = await getHealth(admin)
     }
-    if (cacheable) cache.set(key, { at: Date.now(), body })
-    if (cache.size > 200) cache.clear()
+    sectionCache?.set(key, body)
     return NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } })
   } catch {
     return NextResponse.json(

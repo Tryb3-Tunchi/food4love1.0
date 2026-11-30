@@ -27,6 +27,22 @@ export async function resolve(specifier, context, nextResolve) {
   if (stubs[specifier]) return { url: stubs[specifier], shortCircuit: true }
   // Node's ESM resolver wants the extension that Next's bundler adds for us.
   if (specifier === 'next/server') return nextResolve('next/server.js', context)
+  // Server modules import each other as "./core" or "../series" (the bundler adds the extension). Resolve those
+  // the same way, but only when a matching .ts file exists, so nothing that resolved before changes.
+  if (
+    specifier.startsWith('.') &&
+    !path.extname(specifier) &&
+    context.parentURL?.startsWith('file:')
+  ) {
+    const base = path.resolve(
+      path.dirname(fileURLToPath(context.parentURL)),
+      specifier,
+    )
+    for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {
+      if (existsSync(candidate))
+        return { url: pathToFileURL(candidate).href, shortCircuit: true }
+    }
+  }
   if (specifier.startsWith('@/')) {
     const base = path.join(root, 'src', specifier.slice(2))
     for (const candidate of [`${base}.ts`, path.join(base, 'index.ts')]) {

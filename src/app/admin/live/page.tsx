@@ -44,6 +44,12 @@ type Live =
         lastHour: number
         today: number
       }
+      // everyone on the site right now (null until the visitor statistics functions are installed)
+      visitorsOnline: {
+        visitors: number
+        signedInVisitors: number
+        anonymousVisitors: number
+      } | null
       returningToday: number
       recentRegistrations: number
       people?: Person[]
@@ -103,7 +109,24 @@ export default function LiveActivityPage() {
       {data && data.available && (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Tile label="Online now" value={data.counts.online} strong />
+            {data.visitorsOnline && (
+              <>
+                <Tile
+                  label="Visitors online now"
+                  value={data.visitorsOnline.visitors}
+                  strong
+                />
+                <Tile
+                  label="Anonymous visitors online"
+                  value={data.visitorsOnline.anonymousVisitors}
+                />
+              </>
+            )}
+            <Tile
+              label={data.visitorsOnline ? 'Members online now' : 'Online now'}
+              value={data.counts.online}
+              strong={!data.visitorsOnline}
+            />
             <Tile
               label="Active in the last 5 minutes"
               value={data.counts.last5m}
@@ -125,8 +148,9 @@ export default function LiveActivityPage() {
           </div>
 
           <p className="text-xs text-[var(--admin-muted)]">
-            Counts include only members who accepted analytics on this device.
-            Private messages, exact locations and page details are never shown.
+            Counts include only visitors and members who accepted analytics on
+            this device. Private messages, exact locations and page details are
+            never shown.
           </p>
 
           {!data.canSeePeople ? (

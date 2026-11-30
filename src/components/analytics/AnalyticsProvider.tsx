@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   CONSENT_EVENT,
+  clearStoredIdentifiers,
   getConsent,
   heartbeat,
   setConsent,
@@ -24,7 +25,12 @@ export function AnalyticsProvider() {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    const sync = () => setConsentState(getConsent())
+    const sync = () => {
+      const current = getConsent()
+      // Not allowed (declined, collection switched off, or Global Privacy Control): keep no ids on the device.
+      if (current !== 'accepted') clearStoredIdentifiers()
+      setConsentState(current)
+    }
     sync()
     setReady(true)
     window.addEventListener(CONSENT_EVENT, sync)

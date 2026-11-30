@@ -15,6 +15,7 @@ import {
   type Admin,
   type AnyQuery,
 } from './core'
+import { getOnlineNow } from './visitorStats'
 
 interface PresenceRow {
   user_id: string
@@ -64,6 +65,10 @@ export async function getLive(admin: Admin, canSeePeople: boolean) {
     const returningToday = presence.rows.filter(
       (r) => Date.parse(r.first_seen_at) < todayStart,
     ).length
+
+    // Everyone on the site right now (anonymous and signed in, consenting visitors only). null while the
+    // aggregate functions are not installed; the member counts above keep working either way.
+    const visitorsOnline = await getOnlineNow(admin).catch(() => null)
 
     const recentCount = await headCount(admin, 'profiles', {
       apply: realUsers as (q: AnyQuery) => AnyQuery,
@@ -126,6 +131,7 @@ export async function getLive(admin: Admin, canSeePeople: boolean) {
       available: true as const,
       onlineWindowSeconds: ONLINE_WINDOW_SECONDS,
       counts,
+      visitorsOnline,
       returningToday,
       recentRegistrations: recentCount,
       people,
