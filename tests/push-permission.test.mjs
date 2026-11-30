@@ -157,9 +157,9 @@ test('a very old Safari (no Promise returned) is handled by watching the real pe
   assert.equal((await runActivation(deps, T)).ok, true)
 })
 
-test('defaults: 6 s to the hint, 30 s at most for the permission answer', () => {
-  assert.equal(ACTIVATION_TIMEOUTS.permission_hint, 6_000)
-  assert.equal(ACTIVATION_TIMEOUTS.permission, 30_000)
+test('defaults: 4 s to the hint, 15 s at most for the permission answer (resume covers a later answer)', () => {
+  assert.equal(ACTIVATION_TIMEOUTS.permission_hint, 4_000)
+  assert.equal(ACTIVATION_TIMEOUTS.permission, 15_000)
 })
 
 test('client uses the Promise API, not the deprecated callback; UI shows the hint', () => {
@@ -173,4 +173,38 @@ test('client uses the Promise API, not the deprecated callback; UI shows the hin
   // the slow-permission hint now comes from deviceView (push-activation-view.test.mjs)
   assert.match(ui, /busyStage: push\.busyStage/)
   assert.match(ui, /view\.guide\.map/)
+})
+
+test('the reported defect: "Check again" is wired to recheck, which never requests permission', () => {
+  const ui = readFileSync(
+    join(root, 'src/components/notifications/PushNotificationSettings.tsx'),
+    'utf8',
+  )
+  assert.doesNotMatch(
+    ui,
+    /onClick=\{turnOn\}/,
+    'no single handler for every action',
+  )
+  assert.match(ui, /action === 'recheck'\) void push\.recheck\(\)/)
+  assert.match(ui, /action === 'ask_again'\) void push\.askAgain\(\)/)
+  const hook = readFileSync(
+    join(root, 'src/hooks/usePushNotifications.ts'),
+    'utf8',
+  )
+  const recheck = hook.slice(
+    hook.indexOf('const recheck = async'),
+    hook.indexOf('const askAgain = async'),
+  )
+  assert.match(recheck, /recheckPermission\(userId, setBusyStage\)/)
+  assert.doesNotMatch(recheck, /turnOn|requestPermission/)
+  const client = readFileSync(join(root, 'src/lib/push/client.ts'), 'utf8')
+  const body = client.slice(
+    client.indexOf('export async function recheckPermission'),
+  )
+  const fn = body.slice(0, body.indexOf('\n}\n'))
+  assert.doesNotMatch(
+    fn,
+    /requestPermission/,
+    'reads Notification.permission only',
+  )
 })

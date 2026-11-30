@@ -2,7 +2,11 @@
 
 import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useRef, useState } from 'react'
-import { deviceKind, deviceView } from '@/lib/push/activationView'
+import {
+  type DeviceAction,
+  deviceKind,
+  deviceView,
+} from '@/lib/push/activationView'
 import { readEnvironment } from '@/lib/push/client'
 import { platformFromUserAgent } from '@/lib/push/support'
 import toast from 'react-hot-toast'
@@ -12,6 +16,7 @@ import {
   CheckCircle2,
   Laptop,
   Loader2,
+  RefreshCw,
   Smartphone,
   Trash2,
 } from 'lucide-react'
@@ -76,15 +81,20 @@ export function PushNotificationSettings() {
   const push = usePushNotifications({ onEnabled: () => onEnabled.current() })
   const [saving, setSaving] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const [showSteps, setShowSteps] = useState(false)
   const view = deviceView({
     support: push.support,
     enrolledKnown: push.enrolledKnown,
     enrolled: push.enrolled,
     onHere: push.onHere,
+    serverConfirmed: push.serverConfirmed,
     busy: push.busy,
     busyStage: push.busyStage,
     permission: push.permission,
     lastFailure: push.lastFailure,
+    recheck: push.recheckResult,
+    shownHere: push.shownHere,
+    mayAskAgain: push.mayAskAgain,
     device:
       typeof window === 'undefined'
         ? 'computer'
@@ -127,12 +137,18 @@ export function PushNotificationSettings() {
   }
 
   onEnabled.current = () => {
-    toast.success('Notifications are on for this device')
+    toast.success('Notifications are set up on this device')
     if (!allowed) void savePush('enabled', true)
   }
 
-  // failures are shown in the panel itself (see deviceView), not only as a passing toast
-  const turnOn = () => void push.turnOn()
+  // Each action does its own thing (failures stay in the panel, see deviceView). In particular,
+  // "Check again" only reads the permission: it never restarts the permission request.
+  const act = (action: DeviceAction) => {
+    if (action === 'recheck') void push.recheck()
+    else if (action === 'ask_again') void push.askAgain()
+    else void push.turnOn() // enable / retry
+  }
+  const stepsVisible = view.guide !== null && (view.guideOpen || showSteps)
 
   const sendTest = async () => {
     const error = await push.sendTest()
@@ -226,7 +242,17 @@ export function PushNotificationSettings() {
               </div>
             </div>
 
-            {view.guide && (
+            {view.guide && !stepsVisible && (
+              <button
+                type="button"
+                onClick={() => setShowSteps(true)}
+                aria-expanded={false}
+                className="text-sm font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+              >
+                How do I allow them?
+              </button>
+            )}
+            {view.guide && stepsVisible && (
               <ol className="ml-6 list-decimal space-y-1.5 text-sm leading-5 text-[var(--text-1)]">
                 {view.guide.map((step) => (
                   <li key={step}>{step}</li>
@@ -234,16 +260,34 @@ export function PushNotificationSettings() {
               </ol>
             )}
 
-            {view.action && (
-              <button
-                type="button"
-                onClick={turnOn}
-                disabled={push.busy}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto"
-              >
-                <BellRing className="h-4 w-4" aria-hidden="true" />
-                {view.actionLabel}
-              </button>
+            {(view.action || view.secondary) && (
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                {view.action && (
+                  <button
+                    type="button"
+                    onClick={() => view.action && act(view.action)}
+                    disabled={push.busy}
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto"
+                  >
+                    {view.action === 'recheck' ? (
+                      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <BellRing className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    {view.actionLabel}
+                  </button>
+                )}
+                {view.secondary && (
+                  <button
+                    type="button"
+                    onClick={() => view.secondary && act(view.secondary.action)}
+                    disabled={push.busy}
+                    className="inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)] disabled:opacity-60 sm:w-auto"
+                  >
+                    {view.secondary.label}
+                  </button>
+                )}
+              </div>
             )}
 
             {view.state === 'enabled' && (

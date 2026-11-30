@@ -326,3 +326,115 @@ test('the remembered Enable expires after a day; turning off forgets it at once'
   await client.disablePush()
   assert.equal(client.wantsPushFor(A), false)
 })
+
+// ---- SAMSUNG REGRESSION: "Check again" reads the permission and never asks again ----
+// The reported loop: Enable -> no box -> timeout -> "Notifications are turned off" -> the
+// "I have turned them on" button re-ran the SAME request -> no box -> ... (the button was wired to
+// turnOn). recheckPermission() is now what that button runs. Simulated with a fake browser: the
+// unanswered request is reproduced by a browser that never shows a box (permission stays
+// 'default'); the 15 s time limit itself is covered with short timers in push-permission.test.mjs.
+
+test('SAMSUNG REGRESSION: back from settings with nothing changed, Check again asks nothing and stays put', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'default'
+  NotificationFake.requestPermission = async () => {
+    browser.prompts++
+    return 'default' // the phone suppressed the box: no answer, nothing changes
+  }
+  try {
+    const first = await client.enablePush(A) // 1-5: tap, no box, ends in the blocked state
+    assert.equal(first.ok, false)
+    assert.equal(browser.prompts, 1)
+    // 6-7: opened Android settings, came back without changing anything
+    assert.equal(await client.resumeIfOptedIn(A), null, 'nothing to resume')
+    // 8-10: taps Check again, twice
+    for (let i = 0; i < 2; i++) {
+      const r = await client.recheckPermission(A)
+      assert.deepEqual(r, { kind: 'still_default' })
+    }
+    assert.equal(
+      browser.prompts,
+      1,
+      'no new permission request from Check again',
+    )
+    assert.equal(browser.subscribes, 0)
+    assert.equal(server.posts.length, 0)
+    assert.equal(
+      client.wantsPushFor(A),
+      true,
+      'still finishes by itself if allowed later',
+    )
+  } finally {
+    NotificationFake.requestPermission = async () => {
+      browser.prompts++
+      return browser.permission
+    }
+  }
+})
+
+test('SAMSUNG SUCCESS: allowed in Android settings, Check again finishes setup without a prompt', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  assert.equal((await client.enablePush(A)).reason, 'denied')
+  browser.permission = 'granted' // the person turned on Allow notifications
+  const stages = []
+  const r = await client.recheckPermission(A, (s) => stages.push(s))
+  assert.equal(r.kind, 'granted')
+  assert.equal(r.result.ok, true)
+  assert.equal(browser.prompts, 0, 'never asked')
+  assert.deepEqual(stages, ['setting_up'])
+  assert.equal(server.posts.at(-1).expectedUserId, A)
+  assert.equal(
+    client.currentDeviceId(),
+    'device-renewed',
+    'only after the server answered',
+  )
+})
+
+test('Check again while still blocked: denied, nothing asked or sent', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'denied'
+  assert.deepEqual(await client.recheckPermission(A), { kind: 'denied' })
+  assert.equal(browser.prompts, 0)
+  assert.equal(server.posts.length, 0)
+})
+
+test('Check again after an account switch never registers the device for the other account', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'granted'
+  useAuthStore.getState().setProfile({ id: B })
+  const r = await client.recheckPermission(A)
+  assert.equal(r.kind, 'granted')
+  assert.equal(r.result.reason, 'account_changed')
+  assert.equal(server.posts.length, 0)
+  assert.equal(browser.subscribes, 0)
+})
+
+test('previously granted (Android or iPhone): Enable goes straight to setup, no prompt', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'granted'
+  assert.equal((await client.enablePush(A)).ok, true)
+  assert.equal(browser.prompts, 0)
+})
+
+test('first-time approval: one prompt, then the server confirms', async () => {
+  reset({ owner: null, sub: null, marker: undefined })
+  browser.permission = 'default'
+  NotificationFake.requestPermission = async () => {
+    browser.prompts++
+    await new Promise((r) => setTimeout(r, 900)) // a person reading the box
+    browser.permission = 'granted'
+    return 'granted'
+  }
+  try {
+    const r = await client.enablePush(A)
+    assert.equal(r.ok, true)
+    assert.equal(browser.prompts, 1)
+    assert.equal(client.currentDeviceId(), 'device-renewed')
+  } finally {
+    NotificationFake.requestPermission = async () => {
+      browser.prompts++
+      return browser.permission
+    }
+  }
+})

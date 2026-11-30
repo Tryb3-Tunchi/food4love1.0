@@ -306,6 +306,34 @@ export async function resumeIfOptedIn(
   return enablePush(userId)
 }
 
+// "Check again" after the person was sent to their phone settings. It only READS the permission:
+// it never asks the browser again (that is what looped on the Samsung: the old button re-ran the
+// whole request, which the phone suppressed again).
+//  * granted -> finish setting up now, without a prompt (the server confirms before success);
+//  * denied  -> still blocked: the person must change the setting;
+//  * default -> neither allowed nor blocked. A fresh request is possible, but only from a separate,
+//               explicit tap ("Ask again"), never from this check.
+// The tap on "Check again" is this account's own opt-in, so it is remembered for the return path.
+export type RecheckOutcome =
+  | { kind: 'granted'; result: EnableResult }
+  | { kind: 'denied' }
+  | { kind: 'still_default' }
+  | { kind: 'unsupported' }
+export async function recheckPermission(
+  userId: string,
+  onStage?: (stage: ActivationUiStage) => void,
+): Promise<RecheckOutcome> {
+  if (typeof Notification === 'undefined') return { kind: 'unsupported' }
+  const permission = Notification.permission
+  if (permission === 'denied') return { kind: 'denied' }
+  rememberWantsOn(userId) // finish by itself if it becomes allowed later
+  if (permission !== 'granted') return { kind: 'still_default' }
+  if (useAuthStore.getState().profile?.id !== userId)
+    return { kind: 'granted', result: { ok: false, reason: 'account_changed' } }
+  // permission is granted, so runActivation skips the request entirely
+  return { kind: 'granted', result: await enablePush(userId, onStage) }
+}
+
 // May this browser's existing subscription be (re)registered for userId without a tap?
 // Only if THIS account owns it, or THIS account started the activation that never completed.
 function mayRecoverFor(userId: string) {
