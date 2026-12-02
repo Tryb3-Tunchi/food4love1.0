@@ -42,8 +42,8 @@ export function PrivacyChoices() {
       </h2>
       {off ? (
         <p className="mt-2 text-sm" style={{ color: 'var(--text-2)' }}>
-          Analytics are switched off on this site, so nothing is being counted
-          or stored about your visit.
+          Optional visit statistics (analytics) are switched off on this site,
+          so none are being counted or stored about your visit.
         </p>
       ) : (
         <>
