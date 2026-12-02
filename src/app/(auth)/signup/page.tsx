@@ -212,7 +212,14 @@ function SignupPageContent() {
                 />
                 <span>
                   Send me occasional Food4Love product updates, launch news, and
-                  offers by email. I can unsubscribe at any time.
+                  offers by email. I can unsubscribe at any time.{' '}
+                  <Link
+                    href="/email-consent"
+                    className="underline hover:text-ink"
+                  >
+                    How email consent works
+                  </Link>
+                  .
                 </span>
               </label>
 

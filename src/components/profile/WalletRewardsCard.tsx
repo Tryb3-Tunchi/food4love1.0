@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import {
   ArrowDownToLine,
@@ -150,6 +151,13 @@ export function WalletRewardsCard({ role }: { role: Role }) {
           >
             Wallet &amp; referrals
           </h2>
+          <p className="mt-0.5 text-[11px]" style={{ color: 'var(--text-3)' }}>
+            Still being tested. How it works today:{' '}
+            <Link href="/refunds#wallet" className="underline">
+              Refunds &amp; cancellations
+            </Link>
+            .
+          </p>
           {loading ? (
             <p
               className="mt-2 flex items-center gap-2 text-xs"

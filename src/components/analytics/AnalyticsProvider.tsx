@@ -75,9 +75,10 @@ export function AnalyticsProvider() {
       <p className="text-sm font-semibold">Help us improve Food4Love</p>
       <p className="mt-1 text-sm" style={{ color: 'var(--text-2)' }}>
         With your OK, we count visits and see which pages and links bring people
-        in, using a random ID stored on this device. We never record your IP
-        address, messages or anything you type, and you can say no. You can
-        change your mind at any time. See our{' '}
+        in, using a random ID stored on this device. These visit statistics
+        never include your IP address, messages or anything you type, and
+        nothing is counted unless you say yes. You can change your mind at any
+        time. See our{' '}
         <Link href="/privacy" className="underline">
           Privacy Policy
         </Link>{' '}

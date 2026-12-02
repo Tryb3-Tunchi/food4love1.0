@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useDropzone } from 'react-dropzone'
 import imageCompression from 'browser-image-compression'
@@ -128,6 +129,17 @@ export default function NewStoryPage() {
         <h1 className="text-2xl font-bold">Post a story</h1>
         <p className="text-sm text-[var(--text-3)]">
           Share a photo or short video of what you’re cooking.
+        </p>
+        <p className="mt-1 text-xs text-[var(--text-3)]">
+          Only post what you have the right to share. See our{' '}
+          <Link href="/content-policy" className="underline">
+            Content policy
+          </Link>{' '}
+          and{' '}
+          <Link href="/safety" className="underline">
+            Safety guidelines
+          </Link>
+          .
         </p>
       </div>
 

@@ -582,6 +582,14 @@ export function BookingForm({ cookId, matchId }: BookingFormProps) {
             />
           )}
 
+          <p className="text-xs text-[var(--text-muted)]">
+            Cancellation and refund information is on our{' '}
+            <Link href="/refunds" className="underline">
+              Refunds &amp; cancellations
+            </Link>{' '}
+            page.
+          </p>
+
           {payments.data && !payments.data.available && (
             <p
               role="status"

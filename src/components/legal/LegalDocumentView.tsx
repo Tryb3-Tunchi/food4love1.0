@@ -2,12 +2,10 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import {
-  LEGAL,
-  LEGAL_DOCUMENTS,
   findLegalDocument,
-  documentHasPlaceholders,
   effectiveLegalVisibility,
   legalVisibility,
+  readableLegalDocuments,
   splitPlaceholders,
   type LegalSection,
 } from '@/lib/legal/documents'
@@ -21,6 +19,16 @@ function env() {
 
 function visibility() {
   return legalVisibility(env())
+}
+
+// "1 December 2026". The date is a plain calendar date, so it is formatted in UTC to avoid shifting a day.
+function formatEffective(date: string) {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 }
 
 export function legalMetadata(slug: string): Metadata {
@@ -173,9 +181,13 @@ export function LegalPage({
       >
         {doc.title}
       </h1>
-      <p className="mt-2 text-sm" style={{ color: 'var(--text-3)' }}>
+      <p className="mt-2 text-sm" style={{ color: 'var(--text-2)' }}>
         {doc.summary}
-        {mode === 'draft' ? ` Version ${LEGAL.version}, ${LEGAL.updated}.` : ''}
+      </p>
+      <p className="mt-1 text-xs" style={{ color: 'var(--text-2)' }}>
+        {mode === 'published'
+          ? `Version ${doc.version}. Effective ${formatEffective(doc.effective)}.`
+          : `Draft of version ${doc.version}. Not yet approved.`}
       </p>
       <div className="mt-8 space-y-8">
         {doc.sections.map((section) => (
@@ -188,12 +200,8 @@ export function LegalPage({
 }
 
 export function LegalIndex() {
-  const mode = visibility()
-  if (
-    mode === 'held' ||
-    (mode === 'published' && LEGAL_DOCUMENTS.some(documentHasPlaceholders))
-  )
-    return <LegalHeld />
+  const documents = readableLegalDocuments(env())
+  if (visibility() === 'held' || documents.length === 0) return <LegalHeld />
   return (
     <div>
       <h1
@@ -203,7 +211,7 @@ export function LegalIndex() {
         Legal information
       </h1>
       <ul className="mt-6 space-y-3">
-        {LEGAL_DOCUMENTS.map((d) => (
+        {documents.map((d) => (
           <li key={d.slug}>
             <Link href={`/${d.slug}`} className="font-semibold underline">
               {d.title}
