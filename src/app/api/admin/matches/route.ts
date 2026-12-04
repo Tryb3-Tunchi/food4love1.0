@@ -124,14 +124,36 @@ export async function POST(request: NextRequest) {
         const expiresAt = new Date(
           Date.now() + 30 * 24 * 60 * 60 * 1000,
         ).toISOString()
+        // A member's own block outranks an admin re-match: reopening would let the
+        // blocked person message them again. The member has to unblock first.
+        const { data: blocks, error: blockError } = await admin
+          .from('member_blocks')
+          .select('blocker_id')
+          .or(
+            `and(blocker_id.eq.${parsed.data.user1_id},blocked_id.eq.${parsed.data.user2_id}),and(blocker_id.eq.${parsed.data.user2_id},blocked_id.eq.${parsed.data.user1_id})`,
+          )
+          .limit(1)
+        // before the marketplace migration the table does not exist yet: no blocks then
+        const blocked = !blockError && (blocks?.length ?? 0) > 0
         if (existingError) {
           resultError = { message: existingError.message }
+        } else if (blocked) {
+          resultError = {
+            message:
+              'One of these members has blocked the other. They must unblock before a new match can be created.',
+          }
         } else if (plan === 'already_matched') {
           resultError = { message: 'An active match already exists' }
         } else if (plan === 'reopen' && existing) {
           const { error } = await admin
             .from('matches')
-            .update({ status: 'matched', expires_at: expiresAt })
+            .update({
+              status: 'matched',
+              expires_at: expiresAt,
+              ended_at: null,
+              ended_by: null,
+              end_reason: null,
+            })
             .eq('id', existing.id)
           if (error) resultError = { message: error.message }
           else createdMatchId = existing.id
@@ -150,7 +172,12 @@ export async function POST(request: NextRequest) {
   } else {
     const { data, error } = await admin
       .from('matches')
-      .update({ status: 'blocked' })
+      .update({
+        status: 'blocked',
+        ended_at: new Date().toISOString(),
+        ended_by: actor.id,
+        end_reason: 'moderation',
+      })
       .eq('id', parsed.data.match_id)
       .eq('status', 'matched')
       .select('id')

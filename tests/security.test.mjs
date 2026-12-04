@@ -233,8 +233,19 @@ test('matching, likes and member profiles refuse members who have not confirmed'
     assert.match(text, /adultStates\(/, `${file} checks the adult confirmation`)
   }
   const swipes = readFileSync(join(src, 'app/api/swipes/route.ts'), 'utf8')
-  // both people in a match must be confirmed
-  assert.match(swipes, /adultStates\(admin, \[user\.id, target\.id\]\)/)
+  // both people in a match must be confirmed:
+  //  * the signed-in member, in the route (they are asked to confirm)
+  assert.match(swipes, /adultStates\(admin, \[user\.id\]\)/)
+  //  * the other person, in the database's single matching rule (and in the pre-migration fallback)
+  assert.match(swipes, /adultStates\(admin, \[targetId\]\)/)
+  const sql = readFileSync(
+    join(root, 'supabase-migration-marketplace-integrity.sql'),
+    'utf8',
+  )
+  assert.match(
+    sql,
+    /a\.age_confirmed_at is not null and t\.age_confirmed_at is not null/,
+  )
 })
 
 test('only the server can record the adult confirmation, once', () => {

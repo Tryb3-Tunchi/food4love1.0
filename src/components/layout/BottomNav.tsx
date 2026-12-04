@@ -38,7 +38,7 @@ const buyerLinks = [
 const cookLinks = [
   { href: '/swipe', label: 'Discover', icon: Flame, badge: 'none' },
   { href: '/requests', label: 'Requests', icon: Inbox, badge: 'counted' },
-  { href: '/matches', label: 'Matches', icon: Users, badge: 'none' },
+  { href: '/matches', label: 'Matches', icon: Users, badge: 'counted' },
   { href: '/stories', label: 'Stories', icon: Film, badge: 'none' },
   { href: '/chat', label: 'Chat', icon: MessageCircle, badge: 'counted' },
   { href: '/profile', label: 'Profile', icon: User, badge: 'none' },

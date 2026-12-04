@@ -8,6 +8,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import toast from 'react-hot-toast'
 import { Heart, Inbox, Loader2, ShieldAlert } from 'lucide-react'
 import { useAuthStore } from '@/stores/useAuthStore'
+import { SwipeError } from '@/services/swipes'
+import { swipeFailure } from '@/lib/marketplace'
 import {
   acceptBooking,
   declineBooking,
@@ -210,12 +212,25 @@ export default function RequestsPage() {
     setBusyMatchId(request.swiper_id)
     try {
       const match = await respondToMatchRequest(request.swiper_id, 'accept')
-      toast.success('Matched! Say hi.')
       refreshEverywhere()
       queryClient.invalidateQueries({ queryKey: ['matches'] })
-      if (match?.id) router.push(`/chat/${match.id}`)
-    } catch {
-      toast.error('Could not accept this request')
+      queryClient.invalidateQueries({ queryKey: ['likes'] })
+      // "Matched!" only for a persisted match both of you can open
+      if (match) {
+        toast.success('Matched! Say hi.')
+        router.push(`/chat/${match.id}`)
+      } else {
+        toast('Request answered. You cannot chat with this member right now.')
+      }
+    } catch (err) {
+      const failure =
+        err instanceof SwipeError ? err.failure : swipeFailure('temporary')
+      toast.error(failure.message, { id: failure.toastId })
+      // no longer actionable (unavailable or blocked): take it off the list
+      if (failure.dismissCard)
+        queryClient.setQueryData<MatchRequest[]>(matchesKey, (old = []) =>
+          old.filter((r) => r.swiper_id !== request.swiper_id),
+        )
     } finally {
       setBusyMatchId(null)
     }

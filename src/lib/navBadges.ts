@@ -2,9 +2,11 @@
 //
 // Each tab counts ITS OWN thing. The general notification total belongs to the bell only:
 //   Chat      unread messages the member received (their own messages never count)
-//   Matches   new matches with no message exchanged yet (food lovers)
+//   Matches   new matches with no message exchanged yet (BOTH roles: a cook's new match, for
+//             example when a food lover likes them back, is a match like any other)
 //   Requests  pending booking requests + unanswered likes waiting for a reply (cooks)
-// A tab with nothing waiting shows no badge.
+// No overlap: an unanswered like is counted on Requests; once it becomes a match it is counted on
+// Matches until someone writes. A tab with nothing waiting shows no badge.
 
 export interface NavCounts {
   unreadMessages: number
@@ -28,8 +30,7 @@ export function navBadgeFor(
     case '/chat':
       return clean(counts.unreadMessages)
     case '/matches':
-      // cooks answer new likes in Requests, so their Matches tab carries no badge
-      return isCook ? 0 : clean(counts.newMatches)
+      return clean(counts.newMatches)
     case '/requests':
       return isCook
         ? clean(counts.pendingBookings) + clean(counts.pendingLikeRequests)

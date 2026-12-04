@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useCallback } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useAuthStore } from '@/stores/useAuthStore'
-import { recordSwipe } from '@/services/swipes'
+import { isMissingFunction } from '@/lib/marketplace'
 
 export interface SwipeCard {
   id: string
@@ -25,6 +25,14 @@ export interface SwipeCard {
   lng?: number | null
 }
 
+const DECK_SIZE = 20
+// Fetched before the eligibility check, so the deck still fills when some are filtered out.
+const CANDIDATE_POOL = 60
+
+// The discovery deck. Only profiles the member can actually like are shown: the database's single
+// matching rule (food4love_matchable_ids) removes demo profiles, members who have not confirmed
+// they are adults, blocked members and anyone else the server would refuse. It answers with ids
+// only, never the reason. Swiping is done by the page through /api/swipes.
 export function useSwipeDeck(filters?: {
   cuisines?: string[]
   priceMax?: number
@@ -34,11 +42,6 @@ export function useSwipeDeck(filters?: {
   const profile = useAuthStore((s) => s.profile)
   const userId = profile?.id
   const queryClient = useQueryClient()
-
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [direction, setDirection] = useState<'left' | 'right' | 'up' | null>(
-    null,
-  )
 
   const {
     data: candidates = [],
@@ -93,14 +96,35 @@ export function useSwipeDeck(filters?: {
         query = query.lte('price_min', filters.priceMax)
       }
 
-      const { data, error: queryError } = await query.limit(20)
+      const { data, error: queryError } = await query.limit(CANDIDATE_POOL)
 
       if (queryError) {
         console.error('Swipe query error:', queryError)
         throw queryError
       }
 
-      const cooks = data ?? []
+      let pool = data ?? []
+      if (pool.length > 0) {
+        const { data: allowed, error: allowedError } = await supabase.rpc(
+          'food4love_matchable_ids',
+          { p_ids: pool.map((p) => p.id) },
+        )
+        if (allowedError && !isMissingFunction(allowedError)) throw allowedError
+        if (!allowedError) {
+          const ok = new Set(
+            ((allowed ?? []) as unknown[]).map((row) =>
+              typeof row === 'string'
+                ? row
+                : (row as Record<string, unknown>)?.food4love_matchable_ids,
+            ),
+          )
+          pool = pool.filter((p) => ok.has(p.id))
+        }
+        // (before the marketplace migration the server still refuses ineligible likes, and the
+        // page then moves past that card with one message)
+      }
+      const cooks = pool.slice(0, DECK_SIZE)
+
       if (isBuyer && cooks.length > 0) {
         const cookIds = cooks.map((c) => c.id)
         const { data: specials } = await supabase
@@ -131,99 +155,15 @@ export function useSwipeDeck(filters?: {
     staleTime: 1000 * 60 * 5,
   })
 
-  const swipeMutation = useMutation({
-    mutationFn: async ({
-      swipedUserId,
-      action,
-    }: {
-      swipedUserId: string
-      action: 'like' | 'pass' | 'superlike'
-    }) => {
-      if (!userId) throw new Error('Not authenticated')
-      return recordSwipe(swipedUserId, action)
-    },
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['swipe-candidates'] })
-      if (data.match) {
-        window.dispatchEvent(
-          new CustomEvent('food4love-match', {
-            detail: { user: candidates[currentIndex] },
-          }),
-        )
-      }
-    },
-  })
-
-  const currentCard = candidates[currentIndex]
-  const hasMore = currentIndex < candidates.length
-
-  const handleSwipe = useCallback(
-    async (action: 'like' | 'pass' | 'superlike') => {
-      if (!currentCard || swipeMutation.isPending) return
-
-      setDirection(
-        action === 'pass' ? 'left' : action === 'superlike' ? 'up' : 'right',
-      )
-
-      await new Promise((resolve) => setTimeout(resolve, 300))
-
-      swipeMutation.mutate(
-        { swipedUserId: currentCard.id, action },
-        {
-          onSuccess: (data) => {
-            setCurrentIndex((prev) => prev + 1)
-            setDirection(null)
-            if (data.match) {
-              window.dispatchEvent(
-                new CustomEvent('food4love-match', {
-                  detail: { user: currentCard },
-                }),
-              )
-            }
-          },
-          onError: () => {
-            setDirection(null)
-          },
-        },
-      )
-    },
-    [currentCard, swipeMutation],
-  )
-
-  const handleDragEnd = useCallback(
-    (velocityX: number, velocityY: number, offsetX: number) => {
-      const threshold = 100
-      const velocityThreshold = 0.5
-
-      if (offsetX > threshold || velocityX > velocityThreshold) {
-        handleSwipe('like')
-      } else if (offsetX < -threshold || velocityX < -velocityThreshold) {
-        handleSwipe('pass')
-      } else if (velocityY < -velocityThreshold) {
-        handleSwipe('superlike')
-      }
-    },
-    [handleSwipe],
-  )
-
   const refresh = useCallback(() => {
-    setCurrentIndex(0)
-    setDirection(null)
     queryClient.invalidateQueries({ queryKey: ['swipe-candidates'] })
   }, [queryClient])
 
   return {
     cards: candidates,
     data: candidates,
-    currentCard,
-    currentIndex,
-    hasMore,
     isLoading,
     error,
-    direction,
-    handleSwipe,
-    handleDragEnd,
-    swipeMutation,
     refresh,
     refetch: refresh,
   }

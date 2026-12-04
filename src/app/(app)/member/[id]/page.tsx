@@ -11,6 +11,7 @@ import { generalArea } from '@/lib/discovery/geo'
 import { BackLink } from '@/components/matching/BackLink'
 import { LikeBackButton } from '@/components/matching/LikeBackButton'
 import { ReportButton } from '@/components/reports/ReportButton'
+import { BlockMemberButton } from '@/components/safety/BlockMemberButton'
 import { VerifiedBadge } from '@/components/ui/VerifiedBadge'
 
 export const dynamic = 'force-dynamic'
@@ -60,29 +61,40 @@ export default async function MemberPage({
   if (adults.get(user.id) === 'required') notFound()
 
   const pair = `and(user1_id.eq.${user.id},user2_id.eq.${member.id}),and(user1_id.eq.${member.id},user2_id.eq.${user.id})`
-  const [matchResult, swipeResult, discoveryResult] = await Promise.all([
-    admin
-      .from('matches')
-      .select('id')
-      .eq('status', 'matched')
-      .or(pair)
-      .order('created_at', { ascending: true })
-      .limit(1),
-    admin
-      .from('swipes')
-      .select('swiper_id, action')
-      .in('action', ['like', 'superlike'])
-      .or(
-        `and(swiper_id.eq.${user.id},swiped_id.eq.${member.id}),and(swiper_id.eq.${member.id},swiped_id.eq.${user.id})`,
-      ),
-    // Before the discovery migration is applied this table does not exist; that
-    // simply means nobody is discoverable yet, so the error is treated as "no".
-    admin
-      .from('member_discovery')
-      .select('discoverable')
-      .eq('user_id', member.id)
-      .maybeSingle(),
-  ])
+  const [matchResult, swipeResult, discoveryResult, blockResult] =
+    await Promise.all([
+      admin
+        .from('matches')
+        .select('id')
+        .eq('status', 'matched')
+        .or(pair)
+        .order('created_at', { ascending: true })
+        .limit(1),
+      admin
+        .from('swipes')
+        .select('swiper_id, action')
+        .in('action', ['like', 'superlike'])
+        .or(
+          `and(swiper_id.eq.${user.id},swiped_id.eq.${member.id}),and(swiper_id.eq.${member.id},swiped_id.eq.${user.id})`,
+        ),
+      // Before the discovery migration is applied this table does not exist; that
+      // simply means nobody is discoverable yet, so the error is treated as "no".
+      admin
+        .from('member_discovery')
+        .select('discoverable')
+        .eq('user_id', member.id)
+        .maybeSingle(),
+      // A block either way closes the profile, even from an old link or notification
+      // (an earlier like would otherwise still count as a relationship).
+      admin
+        .from('member_blocks')
+        .select('blocker_id')
+        .or(
+          `and(blocker_id.eq.${user.id},blocked_id.eq.${member.id}),and(blocker_id.eq.${member.id},blocked_id.eq.${user.id})`,
+        )
+        .limit(1),
+    ])
+  if ((blockResult.data ?? []).length > 0) notFound()
 
   const matchId = matchResult.data?.[0]?.id ?? null
   const likes = swipeResult.data ?? []
@@ -170,7 +182,10 @@ export default async function MemberPage({
                 Food lover
               </p>
             </div>
-            <ReportButton targetType="profile" targetId={member.id} />
+            <div className="flex shrink-0 gap-1.5">
+              <ReportButton targetType="profile" targetId={member.id} />
+              <BlockMemberButton targetId={member.id} name={member.full_name} />
+            </div>
           </div>
 
           {area && (
