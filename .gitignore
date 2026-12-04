@@ -18,7 +18,6 @@ yarn-error.log*
 # TypeScript incremental compiler cache
 *.tsbuildinfo
 .env.staging.local
-.env.staging.example
 
 # Supabase CLI local cache (project ref, CLI version)
 supabase/.temp/

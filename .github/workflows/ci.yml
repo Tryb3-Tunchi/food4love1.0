@@ -34,6 +34,14 @@ jobs:
       - name: Type Check
         run: npx tsc --noEmit
 
+      # The automated test suite (node --test). It needs no credentials and makes no network calls:
+      # the environment tests use synthetic keys in temporary folders, and the launcher is only run
+      # with --check. No repository secrets are passed to this step.
+      - name: Run automated tests
+        run: npm test
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+
       - name: Run Prettier
         run: npx prettier --check .
 
