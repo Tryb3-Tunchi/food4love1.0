@@ -178,9 +178,22 @@ test('B8 a cook new match shows on the Matches tab', () => {
   )
 })
 
-test('B9 matches do not expire and no countdown is shown', () => {
+test('B9 the original 24-hour match countdown is kept; an unmatch or block is never undone', () => {
+  // Founder decision (4 Dec 2026): keep Food4Love's original countdown, wording and placement.
+  // It is display-only, as before: nothing new enforces expiry.
   const page = read('src/app/(app)/matches/page.tsx')
-  assert.doesNotMatch(page, /Expires |24 hours|isExpiringSoon/)
+  assert.match(
+    page,
+    /const isExpiringSoon =\s*!isExpired && expiresAt\.getTime\(\) - Date\.now\(\) < 3 \* 60 \* 60 \* 1000/,
+  )
+  assert.match(
+    page,
+    /`Expires \$\{formatDistanceToNow\(expiresAt, \{ addSuffix: true \}\)\}`/,
+  )
+  assert.match(
+    page,
+    /You have 24 hours to start a conversation before it expires\./,
+  )
   // an unmatch or block is never undone by liking again
   assert.equal(actionForExistingPair('unmatched'), 'blocked')
   assert.equal(actionForExistingPair('blocked'), 'blocked')
