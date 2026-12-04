@@ -50,9 +50,9 @@ test('chat shows unread received messages only', () => {
   assert.equal(navBadgeFor('/chat', 'buyer', { ...NONE, newMatches: 4 }), 0)
 })
 
-test('matches shows new matches for food lovers, never for cooks', () => {
+test('matches shows new matches for BOTH roles (a cook match is a match)', () => {
   assert.equal(navBadgeFor('/matches', 'buyer', { ...NONE, newMatches: 1 }), 1)
-  assert.equal(navBadgeFor('/matches', 'cook', { ...NONE, newMatches: 1 }), 0)
+  assert.equal(navBadgeFor('/matches', 'cook', { ...NONE, newMatches: 1 }), 1)
   assert.equal(
     navBadgeFor('/matches', 'buyer', { ...NONE, unreadMessages: 9 }),
     0,

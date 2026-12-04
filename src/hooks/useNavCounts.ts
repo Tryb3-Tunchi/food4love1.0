@@ -43,7 +43,7 @@ export function useNavCounts(): NavCounts {
 
   const newMatches = useQuery({
     queryKey: ['matches', 'nav-new-matches', userId],
-    enabled: !!userId && !isCook,
+    enabled: !!userId,
     staleTime: 15_000,
     queryFn: async () => {
       const { data, error } = await createClient()
@@ -78,15 +78,15 @@ export function useNavCounts(): NavCounts {
     void queryClient.invalidateQueries({
       queryKey: ['matches', 'nav-unread-messages', userId],
     })
-    if (!isCook)
-      void queryClient.invalidateQueries({
-        queryKey: ['matches', 'nav-new-matches', userId],
-      })
-  }, [pathname, userId, isCook, queryClient])
+    void queryClient.invalidateQueries({
+      queryKey: ['matches', 'nav-new-matches', userId],
+    })
+  }, [pathname, userId, queryClient])
 
   return {
     unreadMessages: unreadMessages.data ?? 0,
-    newMatches: isCook ? 0 : (newMatches.data ?? 0),
+    // both roles: a cook's new match is counted like a food lover's
+    newMatches: newMatches.data ?? 0,
     pendingBookings: isCook ? countPendingBookings(cookBookings.data) : 0,
     pendingLikeRequests: isCook ? (likeRequests.data?.length ?? 0) : 0,
   }

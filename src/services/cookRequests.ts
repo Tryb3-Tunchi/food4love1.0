@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/client'
 import { recordSwipe } from '@/services/swipes'
 import { fetchLikes } from '@/services/likes'
+import { isRealMatch } from '@/lib/marketplace'
 
 export interface MatchRequest {
   id: string
@@ -74,6 +75,8 @@ export async function getMatchRequests(
 // Saves the chef's answer so the request does not come back. Accepting also
 // opens the match, so both can start chatting. The server does both in one
 // step, so the swipe and the match can never get out of sync.
+// Returns the persisted match only when the server really created or found one; otherwise
+// null (for example a pair a moderator separated): the caller must not celebrate a match.
 export async function respondToMatchRequest(
   buyerId: string,
   decision: 'accept' | 'decline',
@@ -82,6 +85,6 @@ export async function respondToMatchRequest(
     buyerId,
     decision === 'accept' ? 'like' : 'pass',
   )
-  if (decision === 'decline' || !result.match_id) return null
+  if (decision === 'decline' || !isRealMatch(result)) return null
   return { id: result.match_id }
 }

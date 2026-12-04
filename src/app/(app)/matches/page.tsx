@@ -3,15 +3,7 @@ import { Suspense, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { formatDistanceToNow, format } from 'date-fns'
-import {
-  Heart,
-  Clock,
-  MessageCircle,
-  Bell,
-  Inbox,
-  Send,
-  Users,
-} from 'lucide-react'
+import { Heart, MessageCircle, Bell, Inbox, Send, Users } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { useMatches, type MatchListItem } from '@/hooks/useMatches'
 import { useLikes } from '@/hooks/useLikes'
@@ -114,10 +106,7 @@ function MatchCard({ match, index }: { match: MatchListItem; index: number }) {
   const href = match.profile_missing
     ? null
     : profileHref(person, '/matches?tab=matches')
-  const expiresAt = new Date(match.expires_at)
-  const isExpired = expiresAt.getTime() < Date.now()
-  const isExpiringSoon =
-    !isExpired && expiresAt.getTime() - Date.now() < 3 * 60 * 60 * 1000
+  // Matches do not expire: they stay until someone unmatches, blocks, or a moderator ends them.
   const avatar = <Avatar src={person.avatar_url} name={displayName} size="lg" />
 
   return (
@@ -195,17 +184,6 @@ function MatchCard({ match, index }: { match: MatchListItem; index: number }) {
               <span>
                 Matched {format(new Date(match.created_at), 'd MMM yyyy')}
               </span>
-              <span
-                className="inline-flex items-center gap-1"
-                style={{
-                  color: isExpiringSoon ? 'var(--accent)' : 'var(--text-3)',
-                }}
-              >
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                {isExpired
-                  ? 'Expired'
-                  : `Expires ${formatDistanceToNow(expiresAt, { addSuffix: true })}`}
-              </span>
             </p>
           </div>
         </div>
@@ -252,7 +230,7 @@ function MatchesPanel() {
       <div data-tour="matches-content">
         <Empty
           title="No matches yet"
-          text="When someone likes you back, they appear here. You have 24 hours to start a conversation before it expires."
+          text="When someone likes you back, they appear here. Start a conversation whenever you are ready."
           cta={{ href: '/swipe', label: 'Start swiping →' }}
         />
       </div>

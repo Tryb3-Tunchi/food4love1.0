@@ -727,6 +727,17 @@ export async function PATCH(req: NextRequest) {
           decision.note ? ` ${decision.note}` : ''
         } Open the booking to accept or decline.`
       }
+      // Only post into a conversation that is still active. After an unmatch or a block the
+      // booking itself carries on (and its notification is sent above), but the ended
+      // conversation must stay closed: the service role here would otherwise bypass that.
+      if (content) {
+        const { data: conversation } = await admin
+          .from('matches')
+          .select('status')
+          .eq('id', booking.match_id)
+          .maybeSingle()
+        if (conversation?.status !== 'matched') content = null
+      }
       if (content) {
         const { error: messageError } = await admin.from('messages').insert({
           match_id: booking.match_id,

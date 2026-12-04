@@ -9,6 +9,7 @@ import { useHungerMode } from '@/components/providers/HungerModeProviders'
 import { createClient } from '@/lib/supabase/client'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { DiscoveryCard } from '@/components/settings/DiscoveryCard'
+import { BlockedMembersCard } from '@/components/safety/BlockedMembersCard'
 import { LegalFooter } from '@/components/legal/LegalFooter'
 
 export default function SettingsPage() {
@@ -112,6 +113,20 @@ export default function SettingsPage() {
             Discovery and location
           </h2>
           <DiscoveryCard />
+        </section>
+
+        <section
+          id="safety"
+          aria-labelledby="safety-heading"
+          className="mb-7 scroll-mt-20"
+        >
+          <h2
+            id="safety-heading"
+            className="mb-3 text-base font-semibold text-[var(--text-1)]"
+          >
+            Safety
+          </h2>
+          <BlockedMembersCard />
         </section>
 
         <section aria-labelledby="legal-heading" className="mb-7">

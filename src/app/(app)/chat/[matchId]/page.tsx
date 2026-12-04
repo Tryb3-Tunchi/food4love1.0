@@ -7,6 +7,8 @@ import { useMessages } from '@/hooks/useMessages'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useState, useRef, useEffect } from 'react'
 import { Send, ArrowLeft, Calendar } from 'lucide-react'
+import { ConversationSafetyMenu } from '@/components/safety/ConversationSafetyMenu'
+import { reportContent } from '@/components/reports/ReportButton'
 import Link from 'next/link'
 import { profileHref } from '@/lib/profileLinks'
 import Image from 'next/image'
@@ -122,6 +124,29 @@ export default function ChatDetailPage() {
 
   const isLoading = messagesLoading || matchLoading
 
+  // The match exists but was ended (unmatched, blocked, or by a moderator). Messages are kept for
+  // safety and moderation, but nobody can read or send them in the app any more. An old match or
+  // message notification lands here instead of on an empty, misleading chat.
+  if (matchDetail && matchDetail.status !== 'matched') {
+    return (
+      <div className="flex h-[100dvh] flex-col items-center justify-center gap-4 bg-[var(--bg)] px-6 text-center">
+        <p className="text-base font-semibold text-[var(--text-1)]">
+          This conversation has ended
+        </p>
+        <p className="max-w-xs text-sm text-[var(--text-2)]">
+          You can no longer message each other here. If you have a booking
+          together, you can still find it in Bookings.
+        </p>
+        <Link
+          href="/chat"
+          className="inline-flex min-h-11 items-center rounded-full bg-[var(--bubble-own)] px-6 text-sm font-bold text-[var(--bubble-own-text)]"
+        >
+          Back to messages
+        </Link>
+      </div>
+    )
+  }
+
   if (matchError) {
     return (
       <div className="flex h-[100dvh] flex-col items-center justify-center gap-4 bg-[var(--bg)] px-6 text-center">
@@ -220,6 +245,16 @@ export default function ChatDetailPage() {
             <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
             Book Meal
           </button>
+        )}
+
+        {/* Unmatch, block, report: available to both food lovers and cooks */}
+        {otherUser && (
+          <ConversationSafetyMenu
+            matchId={matchId as string}
+            otherId={otherUser.id}
+            otherName={otherUser.full_name || 'this member'}
+            onReport={() => void reportContent('profile', otherUser.id)}
+          />
         )}
       </div>
 

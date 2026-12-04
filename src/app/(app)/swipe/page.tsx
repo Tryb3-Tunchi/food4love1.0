@@ -9,7 +9,8 @@ import { MatchCelebration } from '@/components/swipe/MatchCelebration'
 import { AppPage } from '@/components/ui/AppPage'
 import { Button } from '@/components/ui/Button'
 import Link from 'next/link'
-import { recordSwipe } from '@/services/swipes'
+import { SwipeError, recordSwipe } from '@/services/swipes'
+import { isRealMatch, swipeFailure } from '@/lib/marketplace'
 import { SlidersHorizontal, X, Check, MapPin } from 'lucide-react'
 import {
   motion,
@@ -109,10 +110,10 @@ export default function SwipePage() {
   const opacityPass = useTransform(dragX, [-160, -80], [1, 0])
 
   const handleSwipe = useCallback(
-    async (action: 'like' | 'pass') => {
+    async (action: 'like' | 'pass' | 'superlike') => {
       if (!current || !profile || isAnimating) return
 
-      const direction = action === 'like' ? 'right' : 'left'
+      const direction = action === 'pass' ? 'left' : 'right'
       setExitDirection(direction)
       setIsAnimating(true)
 
@@ -120,16 +121,21 @@ export default function SwipePage() {
 
       try {
         const result = await recordSwipe(current.id, action)
-        if (result.match) {
+        // celebrate only a real, persisted match that both people can open
+        if (isRealMatch(result)) {
           setMatchedChef(current)
           setShowMatch(true)
         }
       } catch (err) {
+        const failure =
+          err instanceof SwipeError ? err.failure : swipeFailure('temporary')
         setIsAnimating(false)
         setExitDirection(null)
-        toast.error(
-          err instanceof Error ? err.message : 'Your swipe could not be saved.',
-        )
+        // one message at a time: a repeated failure replaces the toast instead of stacking
+        toast.error(failure.message, { id: failure.toastId })
+        // The profile cannot be matched (or is blocked): move past it. Nothing was recorded.
+        // A temporary problem or the member's own requirement keeps the card for a retry.
+        if (failure.dismissCard) setCurrentIndex((prev) => prev + 1)
         return
       }
 
@@ -418,7 +424,7 @@ export default function SwipePage() {
               <SwipeActions
                 onPass={() => handleSwipe('pass')}
                 onLike={() => handleSwipe('like')}
-                onSuperlike={() => handleSwipe('like')}
+                onSuperlike={() => handleSwipe('superlike')}
                 disabled={!current || isAnimating}
               />
             </div>

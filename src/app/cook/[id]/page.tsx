@@ -11,6 +11,7 @@ import { AvailabilityCard } from '@/components/cook/AvailabilityCard'
 import { StoryRow } from '@/components/cook/StoryRow'
 import { StoryRing } from '@/components/stories/StoryRing'
 import { ReportButton } from '@/components/reports/ReportButton'
+import { BlockMemberButton } from '@/components/safety/BlockMemberButton'
 import { TrackEvent } from '@/components/analytics/TrackEvent'
 import { BackLink } from '@/components/matching/BackLink'
 import { CookBookingPanel } from '@/components/booking/CookBookingPanel'
@@ -186,7 +187,12 @@ export default async function CookPublicPage({
               <span className="truncate">{chef.full_name}</span>
               {chef.is_verified && <VerifiedBadge size="h-5 w-5" />}
             </h1>
-            <ReportButton targetType="profile" targetId={chef.id} />
+            <div className="flex shrink-0 gap-1.5">
+              <ReportButton targetType="profile" targetId={chef.id} />
+              {viewer && viewer.id !== chef.id && (
+                <BlockMemberButton targetId={chef.id} name={chef.full_name} />
+              )}
+            </div>
           </div>
           <div className="mb-1.5 flex items-center gap-2">
             <span

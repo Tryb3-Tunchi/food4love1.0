@@ -7,9 +7,10 @@ export type ExistingPairAction = 'already_matched' | 'blocked' | 'reopen'
 //   matched -> nothing to create, it is a real match
 //   blocked -> a moderator separated them on purpose: do NOT announce a match
 //   expired / pending / anything else -> make it an active match again
+//   unmatched -> a member ended it on purpose: likes never undo that either
 export function actionForExistingPair(status: string): ExistingPairAction {
   if (status === 'matched') return 'already_matched'
-  if (status === 'blocked') return 'blocked'
+  if (status === 'blocked' || status === 'unmatched') return 'blocked'
   return 'reopen'
 }
 

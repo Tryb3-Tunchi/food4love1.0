@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { adultStates } from '@/lib/adultCheck'
+import { matchableIds } from '@/lib/marketplaceServer'
 import { AGE_REQUIRED_CODE, AGE_REQUIRED_MESSAGE } from '@/lib/ageGate'
 
 // Browsers may only read their OWN swipes (row-level security), so "who liked me"
@@ -122,11 +123,17 @@ export async function GET(request: NextRequest) {
       ]),
     )
 
+    // The same matching rule as likes and matches (database function): someone who cannot be
+    // matched right now (demo, not adult-confirmed, blocked...) is never offered as an action.
+    // An existing match stays visible: it is a real, persisted relationship.
+    const matchable = await matchableIds(admin, user.id, otherIds)
+
     const items = rows.flatMap((row) => {
       const otherId = row[theirs as keyof typeof row] as string
       const person = personById.get(otherId)
       if (!person || person.suspended) return [] // suspended, unfinished or deleted: never shown
       const matchId = matchByPerson.get(otherId) ?? null
+      if (!matchId && !matchable.has(otherId)) return [] // not actionable: never shown
       const answer = myAnswer.get(otherId)
       const state = matchId
         ? 'matched'
@@ -156,10 +163,45 @@ export async function GET(request: NextRequest) {
       ]
     })
 
+    // The total must agree with the list: count after the same filters (first page only; later
+    // pages repeat it). Before, it counted raw swipes, including people never shown.
+    let total = items.length
+    if (rows.length === limit || before) {
+      const { data: allRows } = await admin
+        .from('swipes')
+        .select(`${theirs}`)
+        .eq(mine, user.id)
+        .in('action', ['like', 'superlike'])
+        .limit(1000)
+      const everyone = Array.from(
+        new Set(
+          ((allRows ?? []) as unknown as Record<string, string>[]).map(
+            (r) => r[theirs],
+          ),
+        ),
+      )
+      const [visible, stillMatchable] = await Promise.all([
+        admin
+          .from('profiles')
+          .select('id')
+          .in('id', everyone)
+          .or('suspended.is.null,suspended.eq.false')
+          .eq('onboarding_complete', true),
+        matchableIds(admin, user.id, everyone),
+      ])
+      const matchedPeople = new Set<string>()
+      for (const m of matches.data ?? [])
+        matchedPeople.add(m.user1_id === user.id ? m.user2_id : m.user1_id)
+      total = (visible.data ?? []).filter(
+        (p) => matchedPeople.has(p.id) || stillMatchable.has(p.id),
+      ).length
+    }
+    void count
+
     const last = rows[rows.length - 1]
     return NextResponse.json({
       items,
-      total: count ?? items.length,
+      total,
       next: rows.length === limit ? (last.created_at as string) : null,
     })
   } catch {
