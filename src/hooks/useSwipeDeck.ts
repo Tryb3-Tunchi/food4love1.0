@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { isMissingFunction } from '@/lib/marketplace'
+import { ageGate, mayUseSocialFeatures } from '@/lib/ageGate'
 
 export interface SwipeCard {
   id: string
@@ -151,7 +152,8 @@ export function useSwipeDeck(filters?: {
 
       return cooks as SwipeCard[]
     },
-    enabled: !!userId,
+    enabled:
+      !!userId && mayUseSocialFeatures(ageGate(profile?.age_confirmed_at)),
     staleTime: 1000 * 60 * 5,
   })
 

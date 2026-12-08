@@ -18,6 +18,7 @@ import {
 } from '../src/lib/marketplace.ts'
 import { actionForExistingPair } from '../src/lib/matchRules.ts'
 import { navBadgeFor } from '../src/lib/navBadges.ts'
+import { ageGate, mayUseSocialFeatures } from '../src/lib/ageGate.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const read = (p) => readFileSync(join(root, p), 'utf8')
@@ -75,6 +76,38 @@ test('B1 discovery offers only profiles the server would accept', () => {
     /not coalesce\(a\.is_demo, false\) and not coalesce\(t\.is_demo, false\)/,
   )
   assert.match(sql, /\(p_ids\)\[1:100\]/, 'at most 100 ids per call')
+})
+
+test('discovery pauses profile requests until required adult confirmation is complete', () => {
+  const hook = read('src/hooks/useSwipeDeck.ts')
+  assert.match(
+    hook,
+    /mayUseSocialFeatures\(ageGate\(profile\?\.age_confirmed_at\)\)/,
+  )
+  assert.equal(mayUseSocialFeatures(ageGate(null)), false)
+  assert.equal(mayUseSocialFeatures(ageGate('2026-11-14T10:00:00Z')), true)
+  assert.equal(mayUseSocialFeatures(ageGate(undefined)), true)
+})
+
+test('demo profiles are only offered as a clearly non-actionable private preview', () => {
+  const route = read('src/app/api/discovery/examples/route.ts')
+  const component = read('src/components/swipe/DiscoveryExamples.tsx')
+  assert.match(route, /auth\.getUser\(\)/)
+  assert.match(route, /adultStates\(admin, \[user\.id\]\)/)
+  assert.match(route, /\.eq\('is_demo', true\)/)
+  assert.match(route, /\.limit\(3\)/)
+  assert.match(route, /is_verified: false/)
+  assert.match(route, /kyc_status: 'unverified'/)
+  assert.match(
+    route,
+    /full_name, avatar_url, role, bio, location, cuisines, photos, price_min, price_max/,
+  )
+  assert.match(component, /cannot match,\s*message, or\s*book/)
+  assert.match(component, /Example · not verified/)
+  assert.match(
+    read('supabase-migration-marketplace-integrity.sql'),
+    /not coalesce\(a\.is_demo, false\) and not coalesce\(t\.is_demo, false\)/,
+  )
 })
 
 test('B2 a failed swipe moves past an unavailable card once and never stacks messages', () => {

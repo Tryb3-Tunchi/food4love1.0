@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/Input'
 
 // Same wording whether or not the address has an account (the server answers identically).
 const SENT_MESSAGE =
-  "If an account uses that email address, we've sent a link to reset its password. It can take a few minutes to arrive, so check your spam folder too."
+  'If an account uses that email address and email delivery is available, a reset link will arrive shortly. Check your spam folder too. If it does not arrive, contact Food4Love support.'
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('')

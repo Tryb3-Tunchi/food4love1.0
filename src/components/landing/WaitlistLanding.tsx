@@ -7,8 +7,13 @@ import { ArrowRight, Check, ChefHat, MapPin, Utensils } from 'lucide-react'
 import { Brand } from '@/components/ui/Brand'
 import { track } from '@/lib/analytics/client'
 import { LegalFooter } from '@/components/legal/LegalFooter'
+import { LaunchCountdown } from '@/components/landing/LaunchCountdown'
 
-export function WaitlistLanding() {
+export function WaitlistLanding({
+  launchAt = null,
+}: {
+  launchAt?: string | null
+}) {
   const [email, setEmail] = useState('')
   const [audience, setAudience] = useState<'food_lover' | 'cook'>('food_lover')
   const [updatesConsent, setUpdatesConsent] = useState(false)
@@ -79,6 +84,11 @@ export function WaitlistLanding() {
               their food together. Join the early list for launch news and a
               first taste of what is next.
             </p>
+            <p className="mt-3 max-w-xl text-body text-sm leading-7">
+              For celebrations and larger gatherings, Food4Love also connects
+              people with professional chefs.
+            </p>
+            <LaunchCountdown launchAt={launchAt} />
             <div className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-body text-sm font-semibold">
               <span className="inline-flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-meadow" />

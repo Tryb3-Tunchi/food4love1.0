@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { productionForbiddenHere } from '@/lib/env/supabaseGuard'
+import { getLaunchMode } from '@/lib/launchMode'
 
 export async function middleware(request: NextRequest) {
   // A Vercel preview (every pull request gets one) or a local process that points at the PRODUCTION
@@ -20,8 +21,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (
-    request.nextUrl.pathname === '/' ||
-    request.nextUrl.pathname.startsWith('/signup')
+    getLaunchMode() === 'prelaunch' &&
+    (request.nextUrl.pathname === '/' ||
+      request.nextUrl.pathname.startsWith('/signup'))
   ) {
     // Keep the query string: campaign links such as /?utm_source=instagram or
     // /signup?ref=CODE would otherwise lose their tracking tags in this redirect.
