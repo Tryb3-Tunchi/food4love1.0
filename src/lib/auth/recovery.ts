@@ -12,7 +12,7 @@
 //  * The token is Supabase's own one-time recovery token. This app never invents or stores one.
 
 export const GENERIC_RECOVERY_MESSAGE =
-  "If an account uses that email address, we've sent a link to reset its password. It can take a few minutes to arrive, so check your spam folder too."
+  'If an account uses that email address and email delivery is available, a reset link will arrive shortly. Check your spam folder too. If it does not arrive, contact Food4Love support.'
 
 export const RECOVERY_COOLDOWN_MS = 10 * 60 * 1000
 // Every answer takes at least this long, so a slow path (sending an email) is not distinguishable

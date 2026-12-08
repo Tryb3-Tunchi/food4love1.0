@@ -4,10 +4,12 @@ import { getAdminUser } from '@/lib/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   hasInviteBudget,
+  invitationDeliveryErrorCode,
   resendInvitation,
   resolveAppUrl,
   revokeInvitation,
 } from '@/lib/invitations/server'
+import { invitationDeliveryFailureMessage } from '@/lib/invitations/rules'
 
 export const runtime = 'nodejs'
 
@@ -61,15 +63,20 @@ export async function POST(
         { error: result.message, code: result.code },
         { status: result.httpStatus },
       )
+    const deliveryErrorCode =
+      result.delivery === 'failed'
+        ? await invitationDeliveryErrorCode(admin, result.invitation)
+        : null
     const message =
       result.delivery === 'accepted'
         ? `A new invitation was sent to ${result.invitation.email}. The previous link no longer works.`
         : result.delivery === 'not_configured'
           ? 'The invitation was refreshed, but email sending is not configured. Nothing was sent.'
-          : 'The invitation was refreshed, but the email could not be sent. Try again.'
+          : invitationDeliveryFailureMessage(deliveryErrorCode)
     return NextResponse.json({
       invitation: result.invitation,
       delivery: result.delivery,
+      delivery_error_code: deliveryErrorCode,
       message,
     })
   }

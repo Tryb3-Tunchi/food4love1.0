@@ -66,7 +66,7 @@ export function SwipeCard({ chef }: SwipeCardProps) {
 
   const currentPhoto = photos[imageIndex] || null
   const name = chef.full_name || 'Chef'
-  const location = chef.location || 'Lagos, Nigeria'
+  const location = chef.location
   const cuisines = chef.cuisines ?? []
 
   return (
@@ -141,10 +141,12 @@ export function SwipeCard({ chef }: SwipeCardProps) {
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-white/90 drop-shadow">
-                  <span className="flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5" />
-                    {location}
-                  </span>
+                  {location && (
+                    <span className="flex items-center gap-1">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {location}
+                    </span>
+                  )}
                   {chef.price_min && (
                     <span className="font-bold text-[#ffd479]">
                       ₦{chef.price_min.toLocaleString()}+
@@ -224,7 +226,6 @@ export function SwipeCard({ chef }: SwipeCardProps) {
               </span>
             )}
           </div>
-
           {photos.length > 0 && (
             <div
               aria-label="Profile photos"
@@ -252,10 +253,12 @@ export function SwipeCard({ chef }: SwipeCardProps) {
           )}
 
           <div className="mb-3 flex items-center gap-3 text-sm text-[var(--text-3)]">
-            <span className="flex items-center gap-1">
-              <MapPin className="h-3.5 w-3.5" />
-              {location}
-            </span>
+            {location && (
+              <span className="flex items-center gap-1">
+                <MapPin className="h-3.5 w-3.5" />
+                {location}
+              </span>
+            )}
             {chef.price_min && (
               <span className="font-bold text-[var(--accent)]">
                 ₦{chef.price_min.toLocaleString()}+

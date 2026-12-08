@@ -307,57 +307,59 @@ export default function SwipePage() {
             </Button>
           </div>
         ) : !current ? (
-          <motion.div
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="flex flex-col items-center justify-center gap-3 px-6 text-center"
-          >
-            <ChefChiAvatar size={116} className="shadow-lift" />
-            <h3 className="font-heading text-xl font-bold text-[var(--text-1)]">
-              {activeFilters
-                ? 'No one matches those filters'
-                : "You've seen everyone for now"}
-            </h3>
-            <p className="max-w-[260px] text-sm leading-relaxed text-[var(--text-3)]">
-              {activeFilters
-                ? 'Try widening your search.'
-                : isCook
-                  ? 'New food lovers join every day. Check back soon, or post a story to get noticed.'
-                  : 'New chefs join every day. Check back soon.'}
-            </p>
-            <div className="mt-1 flex flex-wrap justify-center gap-3">
-              {activeFilters && (
+          <>
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="flex flex-col items-center justify-center gap-3 px-6 text-center"
+            >
+              <ChefChiAvatar size={116} className="shadow-lift" />
+              <h3 className="font-heading text-xl font-bold text-[var(--text-1)]">
+                {activeFilters
+                  ? 'No one matches those filters'
+                  : "You've seen everyone for now"}
+              </h3>
+              <p className="max-w-[260px] text-sm leading-relaxed text-[var(--text-3)]">
+                {activeFilters
+                  ? 'Try widening your search.'
+                  : isCook
+                    ? 'New food lovers join every day. Check back soon, or post a story to get noticed.'
+                    : 'New chefs join every day. Check back soon.'}
+              </p>
+              <div className="mt-1 flex flex-wrap justify-center gap-3">
+                {activeFilters && (
+                  <Button
+                    onClick={clearFilters}
+                    variant="secondary"
+                    size="md"
+                    pill
+                  >
+                    Clear Filters
+                  </Button>
+                )}
                 <Button
-                  onClick={clearFilters}
-                  variant="secondary"
+                  onClick={() => {
+                    setDeck([])
+                    setCurrentIndex(0)
+                    refetch()
+                  }}
+                  variant="primary"
                   size="md"
                   pill
                 >
-                  Clear Filters
+                  Refresh
                 </Button>
+              </div>
+              {isCook && (
+                <Link
+                  href="/stories"
+                  className="text-xs font-semibold text-[var(--accent)]"
+                >
+                  Post a story →
+                </Link>
               )}
-              <Button
-                onClick={() => {
-                  setDeck([])
-                  setCurrentIndex(0)
-                  refetch()
-                }}
-                variant="primary"
-                size="md"
-                pill
-              >
-                Refresh
-              </Button>
-            </div>
-            {isCook && (
-              <Link
-                href="/stories"
-                className="text-xs font-semibold text-[var(--accent)]"
-              >
-                Post a story →
-              </Link>
-            )}
-          </motion.div>
+            </motion.div>
+          </>
         ) : (
           <>
             <div className="relative max-h-[640px] min-h-0 w-full max-w-sm flex-1">

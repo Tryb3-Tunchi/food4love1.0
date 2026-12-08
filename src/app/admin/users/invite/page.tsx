@@ -168,7 +168,9 @@ export default function InviteTestersPage() {
       setNotice({
         tone: body.delivery === 'accepted' ? 'ok' : 'warn',
         text: body.message,
-        detail: body.note ?? undefined,
+        detail: body.delivery_error_code
+          ? `Resend error code: ${body.delivery_error_code}`
+          : (body.note ?? undefined),
       })
       if (body.delivery === 'accepted') setForm(EMPTY_FORM)
       setPage(1)
@@ -214,6 +216,9 @@ export default function InviteTestersPage() {
           tone:
             action === 'resend' && body.delivery !== 'accepted' ? 'warn' : 'ok',
           text: body.message,
+          detail: body.delivery_error_code
+            ? `Resend error code: ${body.delivery_error_code}`
+            : undefined,
         })
       }
     } catch {

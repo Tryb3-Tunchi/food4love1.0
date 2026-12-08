@@ -420,6 +420,17 @@ test('email delivery is never described as delivered unless the provider said so
   assert.equal(d(1, { status: 'queued' }).tone, 'warn')
 })
 
+test('invitation send errors give safe Resend guidance without exposing provider secrets', () => {
+  const message = rules.invitationDeliveryFailureMessage('http_401')
+  assert.match(message, /Resend rejected the server API key \(HTTP 401\)/)
+  assert.match(message, /RESEND_API_KEY/)
+  assert.doesNotMatch(message, /re_[A-Za-z0-9_]+/)
+  assert.doesNotMatch(
+    rules.invitationDeliveryFailureMessage('secret_provider_body'),
+    /secret_provider_body/,
+  )
+})
+
 // ================================================================== tokens
 test('invitation secrets are 256-bit random, hashed, and recognisable', () => {
   const a = tokens.generateInviteToken()
@@ -958,6 +969,7 @@ test('create: a failed attempt can simply be retried and does not duplicate anyt
 
 test('create: if the email provider fails the invitation is kept and can be resent without a second account', async () => {
   const { db, mail } = setup('fail')
+  mail.failStatus = 401
   const result = await create(db)
   assert.equal(result.kind, 'created')
   assert.equal(result.delivery, 'failed')
@@ -965,6 +977,13 @@ test('create: if the email provider fails the invitation is kept and can be rese
   assert.equal(row.status, 'failed')
   assert.equal(row.failure_reason, 'email_not_sent')
   assert.equal(db.rows('email_deliveries')[0].status, 'failed')
+  assert.equal(
+    await server.invitationDeliveryErrorCode(
+      db,
+      db.rows('tester_invitations')[0],
+    ),
+    'http_401',
+  )
   assert.equal(mail.messages.size, 0)
   const firstSecret = tokenFrom(mail, 0)
 

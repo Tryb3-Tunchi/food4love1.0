@@ -812,6 +812,7 @@ test('the staging template lists names only, is not git-ignored, and the real fi
   const filled = Object.entries(template).filter(([, v]) => v !== '')
   assert.deepEqual(Object.fromEntries(filled), {
     NEXT_PUBLIC_APP_URL: 'http://localhost:5001',
+    FOOD4LOVE_LAUNCH_MODE: 'prelaunch',
     NEXT_PUBLIC_APP_NAME: 'Food4Love (staging)',
     NEXT_PUBLIC_ANALYTICS_ENABLED: 'false',
   })

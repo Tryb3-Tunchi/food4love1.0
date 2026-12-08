@@ -79,6 +79,15 @@ test('rules: only plausible email addresses are accepted, normalised', () => {
     assert.equal(normalizeRecoveryEmail(bad), null, JSON.stringify(bad))
 })
 
+test('recovery confirmation does not claim an email was delivered', () => {
+  assert.match(
+    GENERIC_RECOVERY_MESSAGE,
+    /If an account uses that email address/,
+  )
+  assert.match(GENERIC_RECOVERY_MESSAGE, /email delivery is available/i)
+  assert.doesNotMatch(GENERIC_RECOVERY_MESSAGE, /we've sent|we have sent/i)
+})
+
 test('rules: only a confirmed account can be recovered', () => {
   assert.equal(canRecoverAccount({ confirmed: true }), true)
   for (const no of [{ confirmed: false }, null, undefined, 'unknown'])
