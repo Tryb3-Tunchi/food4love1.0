@@ -31,9 +31,10 @@ const DECK_SIZE = 20
 const CANDIDATE_POOL = 60
 
 // The discovery deck. Only profiles the member can actually like are shown: the database's single
-// matching rule (food4love_matchable_ids) removes demo profiles, members who have not confirmed
-// they are adults, blocked members and anyone else the server would refuse. It answers with ids
-// only, never the reason. Swiping is done by the page through /api/swipes.
+// matching rule (food4love_matchable_ids) removes ineligible profiles and returns ids only.
+// Explicit demo targets are included by the server eligibility function, which returns ids only.
+// Internal demo metadata is never selected into the browser. Swiping still goes through
+// /api/swipes, which applies the same rule and creates matches atomically.
 export function useSwipeDeck(filters?: {
   cuisines?: string[]
   priceMax?: number
@@ -60,6 +61,7 @@ export function useSwipeDeck(filters?: {
       if (swipedError) throw swipedError
 
       const swipedIds = swiped?.map((s) => s.swiped_id) ?? []
+      const swipedIdSet = new Set(swipedIds)
 
       const { data: myProfile, error: profileError } = await supabase
         .from('profiles')
@@ -81,14 +83,6 @@ export function useSwipeDeck(filters?: {
 
       query = query.neq('id', userId)
 
-      if (swipedIds.length > 0) {
-        query = query.not(
-          'id',
-          'in',
-          `(${swipedIds.map((id) => `"${id}"`).join(',')})`,
-        )
-      }
-
       if (filters?.cuisines && filters.cuisines.length > 0) {
         query = query.overlaps('cuisines', filters.cuisines)
       }
@@ -96,38 +90,61 @@ export function useSwipeDeck(filters?: {
       if (isBuyer && filters?.priceMax) {
         query = query.lte('price_min', filters.priceMax)
       }
+      query = query.order('id', { ascending: true })
 
-      const { data, error: queryError } = await query.limit(CANDIDATE_POOL)
-
-      if (queryError) {
-        console.error('Swipe query error:', queryError)
-        throw queryError
-      }
-
-      let pool = data ?? []
-      if (pool.length > 0) {
-        const { data: allowed, error: allowedError } = await supabase.rpc(
-          'food4love_matchable_ids',
-          { p_ids: pool.map((p) => p.id) },
+      const cooks: SwipeCard[] = []
+      const seenIds = new Set<string>()
+      let page = 0
+      while (cooks.length < DECK_SIZE) {
+        const { data, error: queryError } = await query.range(
+          page * CANDIDATE_POOL,
+          (page + 1) * CANDIDATE_POOL - 1,
         )
-        if (allowedError && !isMissingFunction(allowedError)) throw allowedError
-        if (!allowedError) {
-          const ok = new Set(
-            ((allowed ?? []) as unknown[]).map((row) =>
-              typeof row === 'string'
-                ? row
-                : (row as Record<string, unknown>)?.food4love_matchable_ids,
-            ),
-          )
-          pool = pool.filter((p) => ok.has(p.id))
-        }
-        // (before the marketplace migration the server still refuses ineligible likes, and the
-        // page then moves past that card with one message)
-      }
-      const cooks = pool.slice(0, DECK_SIZE)
 
-      if (isBuyer && cooks.length > 0) {
-        const cookIds = cooks.map((c) => c.id)
+        if (queryError) {
+          console.error('Swipe query error:', queryError)
+          throw queryError
+        }
+
+        const batch = (data ?? []).filter((candidate) => {
+          if (
+            candidate.id === userId ||
+            swipedIdSet.has(candidate.id) ||
+            seenIds.has(candidate.id)
+          )
+            return false
+          seenIds.add(candidate.id)
+          return true
+        })
+        if (batch.length > 0) {
+          const { data: allowed, error: allowedError } = await supabase.rpc(
+            'food4love_matchable_ids',
+            { p_ids: batch.map((candidate) => candidate.id) },
+          )
+          if (allowedError && !isMissingFunction(allowedError))
+            throw allowedError
+          const eligible = allowedError
+            ? batch
+            : (() => {
+                const ids = new Set(
+                  ((allowed ?? []) as unknown[]).map((row) =>
+                    typeof row === 'string'
+                      ? row
+                      : (row as Record<string, unknown>)
+                          ?.food4love_matchable_ids,
+                  ),
+                )
+                return batch.filter((candidate) => ids.has(candidate.id))
+              })()
+          cooks.push(...(eligible as SwipeCard[]))
+        }
+        if (!data || data.length < CANDIDATE_POOL) break
+        page += 1
+      }
+      const deck = cooks.slice(0, DECK_SIZE)
+
+      if (isBuyer && deck.length > 0) {
+        const cookIds = deck.map((c) => c.id)
         const { data: specials } = await supabase
           .from('daily_specials')
           .select('cook_id, title, price')
@@ -144,13 +161,13 @@ export function useSwipeDeck(filters?: {
           specialsMap.get(s.cook_id)!.push({ title: s.title, price: s.price })
         })
 
-        return cooks.map((c) => ({
+        return deck.map((c) => ({
           ...c,
           daily_specials: specialsMap.get(c.id) ?? null,
         })) as SwipeCard[]
       }
 
-      return cooks as SwipeCard[]
+      return deck
     },
     enabled:
       !!userId && mayUseSocialFeatures(ageGate(profile?.age_confirmed_at)),

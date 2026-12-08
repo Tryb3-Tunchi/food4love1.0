@@ -24,8 +24,6 @@ import { NotificationCenter } from '@/components/notifications/NotificationCente
 import { CookTodayStrip } from '@/components/cook/CookTodayStrip'
 import { StoryHighlights } from '@/components/stories/StoryHighlights'
 import { ChefChiAvatar } from '@/components/chat/ChefChiAvatar'
-import { DiscoveryExamples } from '@/components/swipe/DiscoveryExamples'
-import { ageGate, mayUseSocialFeatures } from '@/lib/ageGate'
 import {
   DiscoverGreeting,
   HeaderAurora,
@@ -361,15 +359,6 @@ export default function SwipePage() {
                 </Link>
               )}
             </motion.div>
-            {!activeFilters && (
-              <div className="mt-4 w-full px-2">
-                <DiscoveryExamples
-                  enabled={mayUseSocialFeatures(
-                    ageGate(profile?.age_confirmed_at),
-                  )}
-                />
-              </div>
-            )}
           </>
         ) : (
           <>

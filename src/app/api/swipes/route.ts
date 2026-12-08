@@ -72,9 +72,9 @@ export async function POST(request: NextRequest) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Used ONLY while supabase-migration-marketplace-integrity.sql is not applied (the database
-// function is missing). Same outcomes as before, plus: demo profiles are not matchable, and the
-// target's problems are reported as target_unavailable (never as the member's own age check).
+// Used ONLY while the database matching function is unavailable. It mirrors the database rule:
+// signed-in actors remain age-confirmed, while explicitly designated demo targets may be shown
+// without an age timestamp. Every other target eligibility check still applies.
 function stableMatchId(userIds: string[]) {
   const digest = createHash('sha256').update(userIds.sort().join(':')).digest()
   const bytes = Buffer.from(digest.subarray(0, 16))
@@ -101,11 +101,13 @@ async function legacySwipe(
     !target ||
     target.suspended ||
     !target.onboarding_complete ||
-    target.is_demo ||
     target.role === actorRole
   )
     return refuse('target_unavailable')
-  if ((await adultStates(admin, [targetId])).get(targetId) === 'required')
+  if (
+    !target.is_demo &&
+    (await adultStates(admin, [targetId])).get(targetId) === 'required'
+  )
     return refuse('target_unavailable')
 
   const { error: swipeError } = await admin

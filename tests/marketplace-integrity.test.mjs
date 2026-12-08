@@ -69,13 +69,21 @@ test('a celebration needs a real persisted match id', () => {
 test('B1 discovery offers only profiles the server would accept', () => {
   const deck = read('src/hooks/useSwipeDeck.ts')
   assert.match(deck, /rpc\(\s*'food4love_matchable_ids'/)
-  assert.match(deck, /pool = pool\.filter\(\(p\) => ok\.has\(p\.id\)\)/)
-  const sql = read('supabase-migration-marketplace-integrity.sql')
+  assert.match(deck, /while \(cooks\.length < DECK_SIZE\)/)
+  assert.match(deck, /\.range\(/)
+  assert.match(deck, /p_ids: batch\.map\(\(candidate\) => candidate\.id\)/)
+  const sql = read('supabase-migration-discovery-demo-eligibility.sql')
   assert.match(
     sql,
-    /not coalesce\(a\.is_demo, false\) and not coalesce\(t\.is_demo, false\)/,
+    /a\.age_confirmed_at is not null[\s\S]*coalesce\(t\.is_demo, false\) or t\.age_confirmed_at is not null/,
   )
-  assert.match(sql, /\(p_ids\)\[1:100\]/, 'at most 100 ids per call')
+  assert.match(sql, /not coalesce\(a\.is_demo, false\)/)
+  assert.match(sql, /not exists \([\s\S]*from public\.member_blocks/)
+  assert.match(
+    read('supabase-migration-marketplace-integrity.sql'),
+    /\(p_ids\)\[1:100\]/,
+    'the existing id-only RPC still caps each call at 100 ids',
+  )
 })
 
 test('discovery pauses profile requests until required adult confirmation is complete', () => {
@@ -89,25 +97,23 @@ test('discovery pauses profile requests until required adult confirmation is com
   assert.equal(mayUseSocialFeatures(ageGate(undefined)), true)
 })
 
-test('demo profiles are only offered as a clearly non-actionable private preview', () => {
-  const route = read('src/app/api/discovery/examples/route.ts')
-  const component = read('src/components/swipe/DiscoveryExamples.tsx')
-  assert.match(route, /auth\.getUser\(\)/)
-  assert.match(route, /adultStates\(admin, \[user\.id\]\)/)
-  assert.match(route, /\.eq\('is_demo', true\)/)
-  assert.match(route, /\.limit\(3\)/)
-  assert.match(route, /is_verified: false/)
-  assert.match(route, /kyc_status: 'unverified'/)
-  assert.match(
-    route,
-    /full_name, avatar_url, role, bio, location, cuisines, photos, price_min, price_max/,
+test('demo profiles use the normal swipe deck; private demo metadata stays server-side', () => {
+  const page = read('src/app/(app)/swipe/page.tsx')
+  const hook = read('src/hooks/useSwipeDeck.ts')
+  const card = read('src/components/swipe/SwipeCard.tsx')
+  assert.doesNotMatch(page, /DiscoveryExamples/)
+  assert.equal(
+    existsSync(join(root, 'src/components/swipe/DiscoveryExamples.tsx')),
+    false,
   )
-  assert.match(component, /cannot match,\s*message, or\s*book/)
-  assert.match(component, /Example · not verified/)
-  assert.match(
-    read('supabase-migration-marketplace-integrity.sql'),
-    /not coalesce\(a\.is_demo, false\) and not coalesce\(t\.is_demo, false\)/,
+  assert.equal(
+    existsSync(join(root, 'src/app/api/discovery/examples/route.ts')),
+    false,
   )
+  assert.match(hook, /rpc\(\s*'food4love_matchable_ids'/)
+  assert.doesNotMatch(hook, /select\([^)]*is_demo/)
+  assert.doesNotMatch(card, /is_demo/)
+  assert.doesNotMatch(card, /Lagos, Nigeria/)
 })
 
 test('B2 a failed swipe moves past an unavailable card once and never stacks messages', () => {
@@ -128,7 +134,7 @@ test('B3 the target being ineligible is reported as target_unavailable, not as t
   assert.match(route, /return refuse\(AGE_REQUIRED_CODE\)/) // the member's own requirement
   assert.match(
     route,
-    /adultStates\(admin, \[targetId\]\)\)\.get\(targetId\) === 'required'\)\s*return refuse\('target_unavailable'\)/,
+    /!target\.is_demo[\s\S]*adultStates\(admin, \[targetId\]\)\)\.get\(targetId\) === 'required'/,
   )
   assert.equal(MARKETPLACE_MESSAGES.target_unavailable.includes('18'), false)
 })

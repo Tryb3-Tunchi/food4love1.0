@@ -448,6 +448,26 @@ export async function getInvitation(
   return (data as unknown as InvitationRow | null) ?? null
 }
 
+// Return only the short internal code written by the sender. Never expose a provider response
+// body, recipient data, invitation token or API credential in the admin response.
+export async function invitationDeliveryErrorCode(
+  admin: Admin,
+  invitation: Pick<InvitationRow, 'id' | 'send_count'>,
+): Promise<string | null> {
+  const { data, error } = await admin
+    .from('email_deliveries')
+    .select('last_error_code')
+    .eq('kind', 'tester_invitation')
+    .eq('recipient_key', `${invitation.id}:${invitation.send_count}`)
+    .maybeSingle()
+  if (error) return null
+  const code = data?.last_error_code
+  return typeof code === 'string' &&
+    /^(http_[45]\d{2}|timeout|network)$/.test(code)
+    ? code
+    : null
+}
+
 // ------------------------------------------------------------------------- resend
 export type ActionResult =
   | { kind: 'ok'; invitation: InvitationRow; delivery?: DeliveryOutcome }

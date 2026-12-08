@@ -4,11 +4,13 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import {
   createInvitation,
   hasInviteBudget,
+  invitationDeliveryErrorCode,
   listInvitations,
   resolveAppUrl,
 } from '@/lib/invitations/server'
 import {
   validateInviteInput,
+  invitationDeliveryFailureMessage,
   type InvitationStatus,
 } from '@/lib/invitations/rules'
 import { isMissingSchema } from '@/lib/booking/server'
@@ -135,16 +137,21 @@ export async function POST(request: NextRequest) {
         { status: result.httpStatus },
       )
     case 'created': {
+      const deliveryErrorCode =
+        result.delivery === 'failed'
+          ? await invitationDeliveryErrorCode(admin, result.invitation)
+          : null
       const message =
         result.delivery === 'accepted'
           ? `Invitation sent to ${result.invitation.email}.`
           : result.delivery === 'not_configured'
             ? 'The invitation was saved, but email sending is not configured (RESEND_API_KEY or a sender address is missing). Nothing was sent.'
-            : 'The invitation was saved, but the email could not be sent. Use Resend to try again.'
+            : invitationDeliveryFailureMessage(deliveryErrorCode)
       return NextResponse.json(
         {
           invitation: result.invitation,
           delivery: result.delivery,
+          delivery_error_code: deliveryErrorCode,
           note: result.note,
           message,
         },

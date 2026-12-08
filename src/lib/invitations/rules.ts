@@ -109,6 +109,21 @@ export function describeEmailDelivery(
   }
 }
 
+// Safe, actionable diagnostics for admins. Provider response bodies and credentials are never
+// returned to the browser; only the short allowlisted code recorded by our sender is accepted.
+export function invitationDeliveryFailureMessage(code: string | null) {
+  const safeCode =
+    code && /^(http_[45]\d{2}|timeout|network)$/.test(code) ? code : null
+  if (safeCode === 'http_401')
+    return 'The invitation was saved, but Resend rejected the server API key (HTTP 401). Replace RESEND_API_KEY with a valid Resend key, then use Resend to try again.'
+  if (safeCode === 'http_403')
+    return 'The invitation was saved, but Resend denied the key or sender (HTTP 403). Check the key permissions and verified sender, then use Resend to try again.'
+  if (safeCode === 'http_422')
+    return 'The invitation was saved, but Resend rejected the sender or message (HTTP 422). Check the verified sender address and invitation details, then use Resend to try again.'
+  const suffix = safeCode ? ` (${safeCode})` : ''
+  return `The invitation was saved, but Resend could not send it${suffix}. Check the email configuration, then use Resend to try again.`
+}
+
 // --------------------------------------------------------------- invitation input
 export interface InviteInput {
   full_name: string
