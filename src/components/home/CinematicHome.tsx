@@ -114,22 +114,74 @@ function JoinButtons({ cta }: { cta: Cta }) {
   return (
     <div className="cta">
       <JoinLink cta={cta} role="food_lover" className="btn p">
-        {cta.prelaunch ? 'Join the waitlist' : 'Join as a food lover'}
+        Get started
       </JoinLink>
       <JoinLink cta={cta} role="cook" className="btn g">
-        {cta.prelaunch ? (
-          <span>
-            Join as a cook<span className="long"> or chef</span>
-          </span>
-        ) : (
-          'Join as a cook'
-        )}
+        Start earning
       </JoinLink>
     </div>
   )
 }
 
+// Section links for narrow screens, where the inline links do not fit. A plain disclosure
+// button: Escape, a link choice or a click elsewhere closes it.
+const NAV_LINKS = [
+  ['#food-lovers', 'Food lovers'],
+  ['#home-cooks', 'Cooks'],
+  ['#chefs', 'Chefs'],
+  ['#faq', 'FAQ'],
+] as const
+
+function MenuButton() {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setOpen(false)
+      button.current?.focus()
+    }
+    const onDown = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onDown)
+    }
+  }, [open])
+  return (
+    <div className="mnu" ref={box}>
+      <button
+        ref={button}
+        type="button"
+        className="mnu-b"
+        aria-expanded={open}
+        aria-controls="f4lh-menu"
+        aria-label="Menu"
+        onClick={() => setOpen((o) => !o)}
+      >
+        <i aria-hidden="true" />
+      </button>
+      <div className="mnu-p" id="f4lh-menu" hidden={!open}>
+        {NAV_LINKS.map(([href, label]) => (
+          <a key={href} href={href} onClick={() => setOpen(false)}>
+            {label}
+          </a>
+        ))}
+        <Link className="mnu-si" href="/login">
+          Sign in
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 // The app's own theme switch (Hunger Mode = dark theme): same provider, storage and classes.
+// Lives quietly in the footer.
 function ThemeButton() {
   const { hungerMode, toggleHungerMode } = useHungerMode()
   return (
@@ -258,7 +310,7 @@ function HomePage({
     <div className="f4lh" ref={root}>
       <script dangerouslySetInnerHTML={{ __html: MOTION_GATE }} />
       <a className="skipk" href={prelaunch ? '#waitlist' : '#join'}>
-        {prelaunch ? 'Skip to the waitlist' : 'Skip to sign up'}
+        Skip to get started
       </a>
 
       <header className="top">
@@ -279,25 +331,18 @@ function HomePage({
           />
         </Link>
         <nav aria-label="Main">
-          <a className="wide" href="#food-lovers">
-            Food lovers
-          </a>
-          <a className="wide" href="#home-cooks">
-            Cooks
-          </a>
-          <a className="wide mid" href="#chefs">
-            Chefs
-          </a>
-          <a className="wide mid" href="#faq">
-            FAQ
-          </a>
-          <ThemeButton />
+          {NAV_LINKS.map(([href, label]) => (
+            <a key={href} className="wide" href={href}>
+              {label}
+            </a>
+          ))}
           <Link className="si" href="/login">
             Sign in
           </Link>
           <JoinLink cta={cta} role="food_lover" className="p">
-            {prelaunch ? 'Join the waitlist' : 'Get started'}
+            Get started
           </JoinLink>
+          <MenuButton />
         </nav>
       </header>
 
@@ -731,7 +776,7 @@ function HomePage({
             </ol>
             <div className="lv-cta">
               <JoinLink cta={cta} role="food_lover" className="btn p">
-                {prelaunch ? 'Join the waitlist' : 'Join as a food lover'}
+                Get started
               </JoinLink>
             </div>
           </div>
@@ -923,7 +968,7 @@ function HomePage({
               </div>
               <div className="er-cta">
                 <JoinLink cta={cta} role="cook" className="btn p">
-                  {prelaunch ? 'Join the waitlist as a cook' : 'Join as a cook'}
+                  Become a cook
                 </JoinLink>
               </div>
             </div>
@@ -999,7 +1044,7 @@ function HomePage({
               </ul>
               <div className="cf-cta">
                 <JoinLink cta={cta} role="cook" className="btn p">
-                  {prelaunch ? 'Join the waitlist as a chef' : 'Join as a chef'}
+                  Join as a chef
                 </JoinLink>
               </div>
             </div>
@@ -1283,7 +1328,7 @@ function HomePage({
             </p>
             <div className="xf-cta">
               <JoinLink cta={cta} role="food_lover" className="btn p">
-                {prelaunch ? 'Join the waitlist' : 'Get started'}
+                Get started
               </JoinLink>
               <Link className="btn xf-g" href="/login">
                 Sign in
@@ -1300,22 +1345,13 @@ function HomePage({
             <a href="#faq">FAQ</a>
           </nav>
           <nav aria-label="Join">
-            <h3>Join</h3>
-            {prelaunch ? (
-              <>
-                <JoinLink cta={cta} role="food_lover">
-                  Join the waitlist
-                </JoinLink>
-                <JoinLink cta={cta} role="cook">
-                  Cooks and chefs waitlist
-                </JoinLink>
-              </>
-            ) : (
-              <>
-                <Link href="/signup">Join as a food lover</Link>
-                <Link href="/signup?role=cook">Join as a cook or chef</Link>
-              </>
-            )}
+            <h3>Get started</h3>
+            <JoinLink cta={cta} role="food_lover">
+              For food lovers
+            </JoinLink>
+            <JoinLink cta={cta} role="cook">
+              For cooks and chefs
+            </JoinLink>
             <Link href="/login">Sign in</Link>
           </nav>
           <nav aria-label="Legal">
@@ -1347,6 +1383,7 @@ function HomePage({
         <div className="xf-bottom">
           <span>© {new Date().getFullYear()} Food4Love</span>
           <span>A more personal way to share good food.</span>
+          <ThemeButton />
         </div>
       </footer>
 
