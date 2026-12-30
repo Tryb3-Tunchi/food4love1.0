@@ -239,8 +239,9 @@ test('legal pages are reachable from the places people agree or decide', () => {
     read('src/components/landing/WaitlistLanding.tsx'),
     /LegalFooter/,
   )
+  // the waitlist form (used by /waitlist and the homepage) links the privacy policy
   assert.match(
-    read('src/components/landing/WaitlistLanding.tsx'),
+    read('src/components/landing/WaitlistForm.tsx'),
     /href="\/privacy"/,
   )
   assert.match(
