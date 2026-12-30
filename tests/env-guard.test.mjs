@@ -936,8 +936,8 @@ test('the middleware refuses every request first when production is forbidden he
   )
   assert.ok(
     src.indexOf('productionForbiddenHere(process.env)') <
-      src.indexOf("pathname === '/'"),
-    'and before the redirects',
+      src.indexOf("pathname.startsWith('/signup')"),
+    'and before the pre-launch sign-up redirect',
   )
   assert.match(src, /status: 503/)
 })

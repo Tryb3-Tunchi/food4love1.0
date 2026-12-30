@@ -20,7 +20,28 @@ export function motionAllowed(): boolean {
  * - Centre with xPercent/yPercent so x/y stay free for the timeline.
  * - CSS sticky pins the stage; ScrollTrigger never pins as well.
  */
-export function startCinematic(root: HTMLElement): () => void {
+// The story's background colour for each chapter. Hunger Mode (the app's dark theme) uses dark
+// equivalents so light text stays readable; the table and the finale are already dark.
+const STAGE_LIGHT = {
+  table: '#140E0A',
+  match: '#F9DDD3',
+  chat: '#EFF7EA',
+  book: '#FFF3E6',
+  finale: '#234F33',
+}
+const STAGE_DARK = {
+  table: '#140E0A',
+  match: '#2E1B16',
+  chat: '#14231A',
+  book: '#211714',
+  finale: '#234F33',
+}
+
+export function startCinematic(
+  root: HTMLElement,
+  { dark = false }: { dark?: boolean } = {},
+): () => void {
+  const BG = dark ? STAGE_DARK : STAGE_LIGHT
   gsap.registerPlugin(ScrollTrigger)
   ScrollTrigger.config({ ignoreMobileResize: true })
 
@@ -247,7 +268,7 @@ export function startCinematic(root: HTMLElement): () => void {
       21,
     )
     tl.to(phone, { scale: () => s0() * 0.85, autoAlpha: 0, duration: 3 }, 22)
-    tl.to(stage, { backgroundColor: '#140E0A', duration: 2.5 }, 21)
+    tl.to(stage, { backgroundColor: BG.table, duration: 2.5 }, 21)
     tl.fromTo(
       tps.slice(1),
       {
@@ -300,7 +321,7 @@ export function startCinematic(root: HTMLElement): () => void {
       { scale: k0, rotation: 0, duration: 8, ease: 'power2.inOut' },
       44,
     )
-    tl.to(stage, { backgroundColor: '#F9DDD3', duration: 5 }, 46)
+    tl.to(stage, { backgroundColor: BG.match, duration: 5 }, 46)
     tl.to('#rings .orbit', { autoAlpha: 1, duration: 4 }, 47)
     tl.to(phone, { autoAlpha: 1, scale: s0, duration: 3 }, 48.5)
     tl.to(film, { autoAlpha: 0, duration: 1.5 }, 52)
@@ -355,7 +376,7 @@ export function startCinematic(root: HTMLElement): () => void {
     /* chat */
     out('#c3', 64)
     tl.addLabel('chat', 66)
-    tl.to(stage, { backgroundColor: '#EFF7EA', duration: 3 }, 64)
+    tl.to(stage, { backgroundColor: BG.chat, duration: 3 }, 64)
     inn('#c4', 66)
     tl.fromTo(
       '#sChat',
@@ -383,7 +404,7 @@ export function startCinematic(root: HTMLElement): () => void {
 
     /* plan */
     tl.addLabel('plan', 82)
-    tl.to(stage, { backgroundColor: '#FFF3E6', duration: 3 }, 80)
+    tl.to(stage, { backgroundColor: BG.book, duration: 3 }, 80)
     inn('#c5', 82)
     tl.set('#sBook', { autoAlpha: 1 }, 82.5)
     tl.fromTo(
@@ -436,7 +457,7 @@ export function startCinematic(root: HTMLElement): () => void {
     out('#c5', 93.5)
     tl.addLabel('join', 95)
     tl.to('#rings .orbit', { autoAlpha: 0, duration: 2 }, 93)
-    tl.to(stage, { backgroundColor: '#234F33', duration: 3 }, 94)
+    tl.to(stage, { backgroundColor: BG.finale, duration: 3 }, 94)
     tl.to(
       phone,
       {

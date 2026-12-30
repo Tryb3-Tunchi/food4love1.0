@@ -1,19 +1,32 @@
 'use client'
 
 import Link from 'next/link'
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './cinematic-home.css'
+import {
+  HungerModeProvider,
+  useHungerMode,
+} from '@/components/providers/HungerModeProviders'
+import { LaunchCountdown } from '@/components/landing/LaunchCountdown'
+import {
+  WaitlistForm,
+  type WaitlistAudience,
+} from '@/components/landing/WaitlistForm'
+import { RotatingHeadline } from './RotatingHeadline'
 import {
   CHAPTERS,
   DECO,
   FAQ,
   GHOSTS,
+  HEADLINES,
   HEART_DISHES,
   HEART_DOTS,
   HEART_LETTERS,
+  HERO_COPY,
   LEAVES,
   LOVER_STEPS,
   PEOPLE,
+  PRELAUNCH_FAQ,
   RINGS,
   TABLE,
 } from './homeContent'
@@ -25,7 +38,9 @@ const useIsoLayoutEffect =
 
 // Runs while the HTML is parsed, before the first paint, so the cinematic layout is chosen
 // without a visible jump. With reduced motion (or no JavaScript) the readable static page stays.
-const MOTION_GATE = `(function(){try{var d=document.documentElement;d.setAttribute('data-f4lh-page','');if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.setAttribute('data-f4lh-motion','on')}catch(e){}})()`
+// It also applies a saved Hunger Mode (the app's dark theme, same storage key as
+// HungerModeProvider) before paint, so a dark-theme visitor never sees a flash of the light page.
+const MOTION_GATE = `(function(){try{var d=document.documentElement;d.setAttribute('data-f4lh-page','');if(!matchMedia('(prefers-reduced-motion: reduce)').matches)d.setAttribute('data-f4lh-motion','on');if(localStorage.getItem('f4l-hunger')==='true')d.classList.add('hunger','dark')}catch(e){}})()`
 
 const Leaf = ({ c }: { c: string }) => (
   <svg className="leaf" viewBox="0 0 100 100" aria-hidden="true">
@@ -57,22 +72,168 @@ const STILL_STEPS: Array<{ s: ScreenKind; h: string; p: string }> = [
   },
 ]
 
-function JoinButtons() {
+export type HomeMode = 'prelaunch' | 'live'
+
+// Where a "join" button goes. In pre-launch every join button scrolls to the waitlist section
+// on this page and preselects the audience; sign-up stays closed (the middleware still sends
+// /signup to /waitlist). Once live, the same buttons open sign-up.
+type Cta = { prelaunch: boolean; choose: (audience: WaitlistAudience) => void }
+
+function JoinLink({
+  cta,
+  role,
+  className,
+  children,
+}: {
+  cta: Cta
+  role: WaitlistAudience
+  className?: string
+  children: React.ReactNode
+}) {
+  if (cta.prelaunch)
+    return (
+      <a
+        className={className}
+        href="#waitlist"
+        onClick={() => cta.choose(role)}
+      >
+        {children}
+      </a>
+    )
+  return (
+    <Link
+      className={className}
+      href={role === 'cook' ? '/signup?role=cook' : '/signup'}
+    >
+      {children}
+    </Link>
+  )
+}
+
+function JoinButtons({ cta }: { cta: Cta }) {
   return (
     <div className="cta">
-      <Link className="btn p" href="/signup">
-        Join as a food lover
-      </Link>
-      <Link className="btn g" href="/signup?role=cook">
-        Join as a cook
-      </Link>
+      <JoinLink cta={cta} role="food_lover" className="btn p">
+        {cta.prelaunch ? 'Join the waitlist' : 'Join as a food lover'}
+      </JoinLink>
+      <JoinLink cta={cta} role="cook" className="btn g">
+        {cta.prelaunch ? (
+          <span>
+            Join as a cook<span className="long"> or chef</span>
+          </span>
+        ) : (
+          'Join as a cook'
+        )}
+      </JoinLink>
     </div>
   )
 }
 
-export function CinematicHome() {
-  const root = useRef<HTMLDivElement>(null)
+// The app's own theme switch (Hunger Mode = dark theme): same provider, storage and classes.
+function ThemeButton() {
+  const { hungerMode, toggleHungerMode } = useHungerMode()
+  return (
+    <button
+      type="button"
+      className="thm"
+      aria-pressed={hungerMode}
+      aria-label="Hunger Mode (dark theme)"
+      title={hungerMode ? 'Exit Hunger Mode' : 'Activate Hunger Mode'}
+      onClick={toggleHungerMode}
+    >
+      <span aria-hidden="true">{hungerMode ? '\u{1F525}' : '\u{1F60B}'}</span>
+      <span className="thm-l">Hunger Mode</span>
+      <i aria-hidden="true" />
+    </button>
+  )
+}
 
+const SOCIALS = [
+  {
+    name: 'Instagram',
+    href: 'https://www.instagram.com/getfood4love/',
+    icon: (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
+      >
+        <rect x="3" y="3" width="18" height="18" rx="5" />
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+      </svg>
+    ),
+  },
+  {
+    name: 'TikTok',
+    href: 'https://www.tiktok.com/@getfood4love',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M16.6 2.5c.4 2.3 1.8 3.8 4.2 4v3.2a7.6 7.6 0 0 1-4.1-1.3v6.2c0 3.7-2.6 6.4-6.3 6.4a6 6 0 0 1-6.1-6.1c0-3.8 3.2-6.5 7.1-6v3.3c-1.8-.4-3.7.6-3.7 2.6 0 1.6 1.2 2.8 2.8 2.8 1.7 0 2.8-1.1 2.8-3.1V2.5h3.3Z"
+        />
+      </svg>
+    ),
+  },
+  {
+    name: 'Facebook',
+    href: 'https://www.facebook.com/profile.php?id=61595843652747',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21h3.1Z"
+        />
+      </svg>
+    ),
+  },
+  {
+    name: 'X',
+    href: 'https://x.com/getfood4love',
+    icon: (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M17.8 3h3.1l-6.8 7.7L22 21h-6.2l-4.9-6.3L5.3 21H2.2l7.3-8.3L2 3h6.4l4.4 5.8L17.8 3Zm-1.1 16.2h1.7L7.4 4.7H5.6l11.1 14.5Z"
+        />
+      </svg>
+    ),
+  },
+] as const
+
+export function CinematicHome({
+  mode = 'prelaunch',
+  launchAt = null,
+}: {
+  mode?: HomeMode
+  launchAt?: string | null
+}) {
+  return (
+    <HungerModeProvider>
+      <HomePage mode={mode} launchAt={launchAt} />
+    </HungerModeProvider>
+  )
+}
+
+function HomePage({
+  mode,
+  launchAt,
+}: {
+  mode: HomeMode
+  launchAt: string | null
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const prelaunch = mode === 'prelaunch'
+  const [audience, setAudience] = useState<WaitlistAudience>('food_lover')
+  const cta: Cta = { prelaunch, choose: setAudience }
+  const faq = prelaunch ? [PRELAUNCH_FAQ, ...FAQ] : FAQ
+  const { hungerMode } = useHungerMode()
+
+  // Rebuilt when the theme changes, so the story picks the matching stage colours. The class on
+  // <html> is the source of truth: the inline gate sets it before paint for returning visitors.
   useIsoLayoutEffect(() => {
     const el = root.current
     const html = document.documentElement
@@ -83,19 +244,21 @@ export function CinematicHome() {
     }
     // Client-side navigation does not run the inline gate script, so set it here too.
     html.setAttribute('data-f4lh-motion', 'on')
-    const stop = startCinematic(el)
+    const stop = startCinematic(el, {
+      dark: html.classList.contains('hunger'),
+    })
     return () => {
       stop()
       html.removeAttribute('data-f4lh-motion')
       html.removeAttribute('data-f4lh-page')
     }
-  }, [])
+  }, [hungerMode])
 
   return (
     <div className="f4lh" ref={root}>
       <script dangerouslySetInnerHTML={{ __html: MOTION_GATE }} />
-      <a className="skipk" href="#join">
-        Skip to sign up
+      <a className="skipk" href={prelaunch ? '#waitlist' : '#join'}>
+        {prelaunch ? 'Skip to the waitlist' : 'Skip to sign up'}
       </a>
 
       <header className="top">
@@ -128,10 +291,13 @@ export function CinematicHome() {
           <a className="wide mid" href="#faq">
             FAQ
           </a>
-          <Link href="/login">Sign in</Link>
-          <Link className="p" href="/signup">
-            Get started
+          <ThemeButton />
+          <Link className="si" href="/login">
+            Sign in
           </Link>
+          <JoinLink cta={cta} role="food_lover" className="p">
+            {prelaunch ? 'Join the waitlist' : 'Get started'}
+          </JoinLink>
         </nav>
       </header>
 
@@ -193,14 +359,11 @@ export function CinematicHome() {
               </div>
 
               <div className="copy hero" id="cHero">
-                <span className="pill">Food brings us together</span>
-                <h1>Find your people around a table.</h1>
+                <RotatingHeadline lines={HEADLINES} />
                 <p>
-                  Discover local home cooks, connect and chat, then plan a meal
-                  together. For bigger gatherings, meet professional chefs who
-                  bring the experience to you.
+                  {HERO_COPY[0]} <span className="long">{HERO_COPY[1]}</span>
                 </p>
-                <JoinButtons />
+                <JoinButtons cta={cta} />
               </div>
               <div className="copy later" id="c1">
                 <span className="pill">Discover</span>
@@ -341,7 +504,7 @@ export function CinematicHome() {
               <div className="fin" id="fin">
                 <h2>Find your people around a table.</h2>
                 <p>A more personal way to share good food.</p>
-                <JoinButtons />
+                <JoinButtons cta={cta} />
               </div>
             </div>
           </section>
@@ -354,16 +517,11 @@ export function CinematicHome() {
           >
             <div className="wrap">
               <div className="hero">
-                <span className="pill" style={{ width: 'fit-content' }}>
-                  Food brings us together
-                </span>
-                <h1>Find your people around a table.</h1>
+                <RotatingHeadline lines={HEADLINES} />
                 <p>
-                  Discover local home cooks, connect and chat, then plan a meal
-                  together. For bigger gatherings, meet professional chefs who
-                  bring the experience to you.
+                  {HERO_COPY[0]} <span className="long">{HERO_COPY[1]}</span>
                 </p>
-                <JoinButtons />
+                <JoinButtons cta={cta} />
               </div>
               <div className="steps" id="steps">
                 {STILL_STEPS.map((st) => (
@@ -429,8 +587,7 @@ export function CinematicHome() {
               ))}
             </div>
             <p className="xdisc">
-              Illustrative portraits for this preview, not registered Food4Love
-              members.
+              Illustrative portraits, not Food4Love members.
             </p>
           </div>
         </section>
@@ -476,8 +633,8 @@ export function CinematicHome() {
                 </div>
                 <h3>Home cooks</h3>
                 <p>
-                  Share your cooking, get matched with people who want it, and
-                  take bookings once you are verified.
+                  No professional training needed. Share the dishes you&apos;re
+                  known for and take bookings once you&apos;re verified.
                 </p>
                 <a href="#home-cooks">See how cooks earn →</a>
               </div>
@@ -495,8 +652,8 @@ export function CinematicHome() {
                 </div>
                 <h3>Professional chefs</h3>
                 <p>
-                  For dinners at home and bigger gatherings, chefs bring the
-                  full experience to you.
+                  Offer private dinners, celebrations and events through the
+                  same verified cook account.
                 </p>
                 <a href="#chefs">Private dining →</a>
               </div>
@@ -573,9 +730,9 @@ export function CinematicHome() {
               ))}
             </ol>
             <div className="lv-cta">
-              <Link className="btn p" href="/signup">
-                Join as a food lover
-              </Link>
+              <JoinLink cta={cta} role="food_lover" className="btn p">
+                {prelaunch ? 'Join the waitlist' : 'Join as a food lover'}
+              </JoinLink>
             </div>
           </div>
         </section>
@@ -614,8 +771,8 @@ export function CinematicHome() {
                 <div className="er-step">
                   <h3>Create your cook profile</h3>
                   <p>
-                    Tell people what you cook, where you are and the dishes
-                    you&apos;re known for.
+                    No professional training needed. Tell people what you cook,
+                    where you are and the dishes you&apos;re known for.
                   </p>
                 </div>
                 <div className="er-step">
@@ -643,9 +800,10 @@ export function CinematicHome() {
                 <div className="er-step">
                   <h3>Earn from completed bookings</h3>
                   <p>
-                    Get paid for bookings paid through Food4Love.{' '}
+                    You set your dish prices and earn from the bookings you
+                    accept, paid through Food4Love.{' '}
                     <em className="tbc">
-                      Platform fee and payout timing to be confirmed
+                      Fees and payout timing will be published before launch.
                     </em>
                   </p>
                 </div>
@@ -764,9 +922,9 @@ export function CinematicHome() {
                 </div>
               </div>
               <div className="er-cta">
-                <Link className="btn p" href="/signup?role=cook">
-                  Join as a cook
-                </Link>
+                <JoinLink cta={cta} role="cook" className="btn p">
+                  {prelaunch ? 'Join the waitlist as a cook' : 'Join as a cook'}
+                </JoinLink>
               </div>
             </div>
           </div>
@@ -803,27 +961,28 @@ export function CinematicHome() {
                 Private dining, brought to the table.
               </h2>
               <p className="lede">
-                Chefs join Food4Love the same way home cooks do, and use it for
-                dinners at home, celebrations and bigger gatherings.
+                Trained and working chefs join through the same cook sign-up and
+                use Food4Love for private dinners, celebrations and events.
               </p>
               <ul className="cf-list">
                 <li>
                   <i aria-hidden="true">1</i>
                   <div>
-                    <b>A profile for your menu</b>
+                    <b>A profile for your menu and experience</b>
                     <span>
-                      Show your plated dishes and prices, and the food
-                      you&apos;re known for.
+                      Show your plated dishes and prices, and describe your
+                      training in your own words. Verification confirms your
+                      identity, not culinary certificates.
                     </span>
                   </div>
                 </li>
                 <li>
                   <i aria-hidden="true">2</i>
                   <div>
-                    <b>Cook at the client&apos;s place</b>
+                    <b>Earn from private bookings</b>
                     <span>
-                      Take requests to cook in someone&apos;s home, or offer
-                      delivery or collection.
+                      Take requests to cook in someone&apos;s home for a dinner
+                      or party, or offer delivery or collection.
                     </span>
                   </div>
                 </li>
@@ -839,9 +998,9 @@ export function CinematicHome() {
                 </li>
               </ul>
               <div className="cf-cta">
-                <Link className="btn p" href="/signup?role=cook">
-                  Join as a chef
-                </Link>
+                <JoinLink cta={cta} role="cook" className="btn p">
+                  {prelaunch ? 'Join the waitlist as a chef' : 'Join as a chef'}
+                </JoinLink>
               </div>
             </div>
           </div>
@@ -985,7 +1144,7 @@ export function CinematicHome() {
               </p>
             </div>
             <div className="faq-list">
-              {FAQ.map((f) => (
+              {faq.map((f) => (
                 <details key={f.q}>
                   <summary>
                     {f.q}
@@ -998,8 +1157,12 @@ export function CinematicHome() {
           </div>
         </section>
 
-        {/* ================= sign-up ================= */}
-        <section className="xs signup" id="join" aria-labelledby="su-h">
+        {/* ================= sign-up: the waitlist in pre-launch, sign-up once live ================= */}
+        <section
+          className={cx('xs signup', prelaunch && 'wl')}
+          id={prelaunch ? 'waitlist' : 'join'}
+          aria-labelledby="su-h"
+        >
           <div className="su-float" aria-hidden="true">
             {(
               ['jollof', 'soup', 'suya', 'puff', 'zobo', 'pepper'] as const
@@ -1009,58 +1172,89 @@ export function CinematicHome() {
               </span>
             ))}
           </div>
-          <div className="su-wrap">
-            <img
-              className="su-mark"
-              src="/logo4lfood11.png"
-              alt=""
-              width={84}
-              height={83}
-            />
-            <h2 id="su-h">Pull up a chair.</h2>
-            <p className="su-lede">
-              Join Food4Love and find your people around a table.
-            </p>
-            <div className="su-roles">
-              <Link className="role" href="/signup">
-                <span className="role-img">
-                  <img
-                    src="/homepage/dining-1000.webp"
-                    width={1000}
-                    height={563}
-                    loading="lazy"
-                    alt=""
-                  />
-                </span>
-                <span className="role-txt">
-                  <b>I&apos;m a food lover</b>
-                  <small>Discover cooks, match, chat and book meals.</small>
-                  <em>Join as a food lover →</em>
-                </span>
-              </Link>
-              <Link className="role" href="/signup?role=cook">
-                <span className="role-img">
-                  <img
-                    src="/homepage/cook-jollof-600.webp"
-                    width={600}
-                    height={600}
-                    loading="lazy"
-                    alt=""
-                  />
-                </span>
-                <span className="role-txt">
-                  <b>I&apos;m a cook or chef</b>
-                  <small>
-                    Share your food and take bookings once verified.
-                  </small>
-                  <em>Join as a cook →</em>
-                </span>
-              </Link>
+          {prelaunch ? (
+            <div className="su-wrap wl-grid">
+              <div className="wl-copy">
+                <img
+                  className="su-mark"
+                  src="/logo4lfood11.png"
+                  alt=""
+                  width={84}
+                  height={83}
+                />
+                <h2 id="su-h">Pull up a chair.</h2>
+                <p className="su-lede">
+                  Food4Love is opening soon. Join the waitlist for launch news
+                  and be among the first to find your people around a table.
+                </p>
+                <div className="wl-count">
+                  <LaunchCountdown launchAt={launchAt} />
+                </div>
+                <p className="su-in">
+                  Already a member? <Link href="/login">Sign in</Link>
+                </p>
+              </div>
+              <div className="wl-form">
+                <WaitlistForm
+                  audience={audience}
+                  onAudienceChange={setAudience}
+                />
+              </div>
             </div>
-            <p className="su-in">
-              Already have an account? <Link href="/login">Sign in</Link>
-            </p>
-          </div>
+          ) : (
+            <div className="su-wrap">
+              <img
+                className="su-mark"
+                src="/logo4lfood11.png"
+                alt=""
+                width={84}
+                height={83}
+              />
+              <h2 id="su-h">Pull up a chair.</h2>
+              <p className="su-lede">
+                Join Food4Love and find your people around a table.
+              </p>
+              <div className="su-roles">
+                <Link className="role" href="/signup">
+                  <span className="role-img">
+                    <img
+                      src="/homepage/dining-1000.webp"
+                      width={1000}
+                      height={563}
+                      loading="lazy"
+                      alt=""
+                    />
+                  </span>
+                  <span className="role-txt">
+                    <b>I&apos;m a food lover</b>
+                    <small>Discover cooks, match, chat and book meals.</small>
+                    <em>Join as a food lover →</em>
+                  </span>
+                </Link>
+                <Link className="role" href="/signup?role=cook">
+                  <span className="role-img">
+                    <img
+                      src="/homepage/cook-jollof-600.webp"
+                      width={600}
+                      height={600}
+                      loading="lazy"
+                      alt=""
+                    />
+                  </span>
+                  <span className="role-txt">
+                    <b>I&apos;m a cook or chef</b>
+                    <small>
+                      Share your food and take bookings once verified.
+                    </small>
+                    <em>Join as a cook →</em>
+                  </span>
+                </Link>
+              </div>
+              <p className="su-in">
+                Already have an account? <Link href="/login">Sign in</Link>
+              </p>
+            </div>
+          )}
         </section>
       </main>
 
@@ -1088,9 +1282,9 @@ export function CinematicHome() {
               Match, chat and plan a meal together.
             </p>
             <div className="xf-cta">
-              <Link className="btn p" href="/signup">
-                Get started
-              </Link>
+              <JoinLink cta={cta} role="food_lover" className="btn p">
+                {prelaunch ? 'Join the waitlist' : 'Get started'}
+              </JoinLink>
               <Link className="btn xf-g" href="/login">
                 Sign in
               </Link>
@@ -1107,10 +1301,22 @@ export function CinematicHome() {
           </nav>
           <nav aria-label="Join">
             <h3>Join</h3>
-            <Link href="/signup">Join as a food lover</Link>
-            <Link href="/signup?role=cook">Join as a cook or chef</Link>
+            {prelaunch ? (
+              <>
+                <JoinLink cta={cta} role="food_lover">
+                  Join the waitlist
+                </JoinLink>
+                <JoinLink cta={cta} role="cook">
+                  Cooks and chefs waitlist
+                </JoinLink>
+              </>
+            ) : (
+              <>
+                <Link href="/signup">Join as a food lover</Link>
+                <Link href="/signup?role=cook">Join as a cook or chef</Link>
+              </>
+            )}
             <Link href="/login">Sign in</Link>
-            <Link href="/waitlist">Launch updates</Link>
           </nav>
           <nav aria-label="Legal">
             <h3>Legal</h3>
@@ -1121,17 +1327,21 @@ export function CinematicHome() {
             <Link href="/safety">Safety</Link>
           </nav>
           <div>
-            <h3>Contact</h3>
-            <span>Support in the app</span>
-            <span className="xph">
-              Email <em>to be confirmed</em>
-            </span>
-            <span className="xph">
-              Instagram <em>to be confirmed</em>
-            </span>
-            <span className="xph">
-              TikTok, X, Facebook <em>to be confirmed</em>
-            </span>
+            <h3>Follow us</h3>
+            <div className="xf-social">
+              {SOCIALS.map((x) => (
+                <a
+                  key={x.name}
+                  href={x.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Food4Love on ${x.name} (opens in a new tab)`}
+                >
+                  {x.icon}
+                </a>
+              ))}
+            </div>
+            <span className="xf-help">Support is available in the app.</span>
           </div>
         </div>
         <div className="xf-bottom">
@@ -1148,9 +1358,6 @@ export function CinematicHome() {
           </button>
         ))}
       </nav>
-      <div className="pv" aria-hidden="true">
-        Preview · sample photography
-      </div>
     </div>
   )
 }

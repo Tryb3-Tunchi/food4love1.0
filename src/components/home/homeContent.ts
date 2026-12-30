@@ -75,7 +75,7 @@ export const DECO = [
 ]
 export const LEAVES = [
   { c: '#2F6A43', x: 40, y: 80, d: 0.5 },
-  { c: '#4B8B57', x: 35, y: 22, d: 0.8 },
+  { c: '#4B8B57', x: 37, y: 9, d: 0.8 },
 ]
 
 export const GHOSTS = [
@@ -205,6 +205,28 @@ export const LOVER_STEPS = [
   },
 ]
 
+// ---------- hero headlines (rotate every 5 s; the first is the static / screen-reader heading) ----------
+export const HEADLINES = [
+  'Find love over a real home-cooked meal.',
+  'Love cooking? Turn your favourite dishes into income.',
+  'Professional chef? Unlock more ways to earn through private bookings.',
+  'Planning a birthday or dinner party? Hire a chef.',
+  'Discover authentic home-cooked meals near you.',
+  'Meet, match and connect with people who share your love for food.',
+] as const
+
+// The first sentence explains the platform on its own; small screens show only that one.
+export const HERO_COPY = [
+  'Food4Love connects food lovers with home cooks and professional chefs near you.',
+  'Discover people through the food they love, match and chat, then book a meal cooked at your place, delivered or ready to collect.',
+] as const
+
+// Shown only while the site is in pre-launch.
+export const PRELAUNCH_FAQ = {
+  q: 'Is Food4Love open yet?',
+  a: 'Not yet. We’re getting ready to launch. Join the waitlist on this page for launch news. Joining the list doesn’t create an account.',
+}
+
 // ---------- FAQ ----------
 export const FAQ = [
   {
@@ -224,12 +246,16 @@ export const FAQ = [
     a: 'Before a cook can accept bookings, they submit a valid ID (NIN, BVN, passport or driver’s licence) and a short face video, which our team reviews. A Verified badge confirms identity. It does not mean we have inspected a kitchen or tested food.',
   },
   {
+    q: 'Do I need culinary qualifications to cook on Food4Love?',
+    a: 'No. Home cooks don’t need professional training: if people love your cooking, you can share it. Professional chefs can describe their training and experience on their profile. Food4Love verifies identity, not culinary qualifications, so never claim a certification you don’t hold.',
+  },
+  {
     q: 'Can professional chefs join?',
-    a: 'Yes. Chefs join through the cook sign-up, get verified the same way, and can take booking requests for dinners at home and larger gatherings.',
+    a: 'Yes. Chefs join through the same cook sign-up and complete the same identity verification. They can then take booking requests for private dinners, celebrations and events.',
   },
   {
     q: 'How do cooks get paid?',
-    a: 'Bookings are paid through Food4Love. The platform fee and payout timing will be published before launch.',
+    a: 'Bookings are paid through Food4Love, and cooks earn from the bookings they accept and complete. Earnings depend on your prices and the requests you take on. The platform fee and payout timing will be published before launch.',
   },
   {
     q: 'What if something goes wrong?',

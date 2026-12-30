@@ -20,13 +20,14 @@ export async function middleware(request: NextRequest) {
     )
   }
 
+  // Pre-launch: sign-up stays closed and goes to the waitlist. The homepage (/) is public and
+  // carries its own waitlist section, so it is no longer redirected.
   if (
     getLaunchMode() === 'prelaunch' &&
-    (request.nextUrl.pathname === '/' ||
-      request.nextUrl.pathname.startsWith('/signup'))
+    request.nextUrl.pathname.startsWith('/signup')
   ) {
-    // Keep the query string: campaign links such as /?utm_source=instagram or
-    // /signup?ref=CODE would otherwise lose their tracking tags in this redirect.
+    // Keep the query string: campaign links such as /signup?ref=CODE would otherwise
+    // lose their tracking tags in this redirect.
     const destination = new URL('/waitlist', request.url)
     destination.search = request.nextUrl.search
     return NextResponse.redirect(destination)
