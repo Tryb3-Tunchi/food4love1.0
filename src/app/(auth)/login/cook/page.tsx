@@ -51,24 +51,29 @@ export default function CookLoginPage() {
   const onSubmit = async (data: LoginInput) => {
     const sb = createClient()
     const loadingToast = toast.loading('Signing you in...')
-    const { data: authData, error } = await sb.auth.signInWithPassword(data)
-    toast.dismiss(loadingToast)
-    if (error || !authData.user) {
-      toast.error('Incorrect email or password. Try again.')
-      return
-    }
     try {
-      const nextPath = await getPostLoginRedirect(
-        sb,
-        authData.user.id,
-        new URLSearchParams(window.location.search).get('next'),
-      )
-      toast.success('Welcome back, chef.')
-      window.location.assign(nextPath)
+      const { data: authData, error } = await sb.auth.signInWithPassword(data)
+      if (error || !authData.user) {
+        toast.error('Incorrect email or password. Try again.')
+        return
+      }
+      try {
+        const nextPath = await getPostLoginRedirect(
+          sb,
+          authData.user.id,
+          new URLSearchParams(window.location.search).get('next'),
+        )
+        toast.success('Welcome back, chef.')
+        window.location.assign(nextPath)
+      } catch {
+        toast.error(
+          'You are signed in, but we could not load your profile. Please try again.',
+        )
+      }
     } catch {
-      toast.error(
-        'You are signed in, but we could not load your profile. Please try again.',
-      )
+      toast.error('Could not sign in. Check your connection and try again.')
+    } finally {
+      toast.dismiss(loadingToast)
     }
   }
 

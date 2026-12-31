@@ -54,31 +54,38 @@ function SignupPageContent() {
     }
     const sb = createClient()
     const loadingToast = toast.loading('Creating your account...')
-    const { error } = await sb.auth.signUp({
-      email: data.email,
-      password: data.password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=%2Fonboarding%2Frole`,
-        data: {
-          full_name: data.full_name,
-          phone: data.phone,
-          role,
-          email_updates_consent: emailUpdatesConsent,
-          // Recorded as the member's own declaration; the server-side confirmation
-          // (age_confirmed_at) is what the application actually enforces.
-          adult_declared: true,
-          ...(referralCode ? { referral_code: referralCode } : {}),
+    try {
+      const { error } = await sb.auth.signUp({
+        email: data.email,
+        password: data.password,
+        options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=%2Fonboarding%2Frole`,
+          data: {
+            full_name: data.full_name,
+            phone: data.phone,
+            role,
+            email_updates_consent: emailUpdatesConsent,
+            // Recorded as the member's own declaration; the server-side confirmation
+            // (age_confirmed_at) is what the application actually enforces.
+            adult_declared: true,
+            ...(referralCode ? { referral_code: referralCode } : {}),
+          },
         },
-      },
-    })
-    toast.dismiss(loadingToast)
-    if (error) {
-      toast.error(error.message)
-      return
+      })
+      if (error) {
+        toast.error(error.message)
+        return
+      }
+      toast.success('Account created. Check your email.')
+      track('signup_complete')
+      router.push('/verify')
+    } catch {
+      toast.error(
+        'Could not create your account. Check your connection and try again.',
+      )
+    } finally {
+      toast.dismiss(loadingToast)
     }
-    toast.success('Account created. Check your email.')
-    track('signup_complete')
-    router.push('/verify')
   }
 
   return (

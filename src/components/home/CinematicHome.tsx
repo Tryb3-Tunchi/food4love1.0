@@ -7,11 +7,6 @@ import {
   HungerModeProvider,
   useHungerMode,
 } from '@/components/providers/HungerModeProviders'
-import { LaunchCountdown } from '@/components/landing/LaunchCountdown'
-import {
-  WaitlistForm,
-  type WaitlistAudience,
-} from '@/components/landing/WaitlistForm'
 import { RotatingHeadline } from './RotatingHeadline'
 import {
   CHAPTERS,
@@ -26,7 +21,6 @@ import {
   LEAVES,
   LOVER_STEPS,
   PEOPLE,
-  PRELAUNCH_FAQ,
   RINGS,
   TABLE,
 } from './homeContent'
@@ -72,34 +66,15 @@ const STILL_STEPS: Array<{ s: ScreenKind; h: string; p: string }> = [
   },
 ]
 
-export type HomeMode = 'prelaunch' | 'live'
-
-// Where a "join" button goes. In pre-launch every join button scrolls to the waitlist section
-// on this page and preselects the audience; sign-up stays closed (the middleware still sends
-// /signup to /waitlist). Once live, the same buttons open sign-up.
-type Cta = { prelaunch: boolean; choose: (audience: WaitlistAudience) => void }
-
 function JoinLink({
-  cta,
   role,
   className,
   children,
 }: {
-  cta: Cta
-  role: WaitlistAudience
+  role: 'cook' | 'food_lover'
   className?: string
   children: React.ReactNode
 }) {
-  if (cta.prelaunch)
-    return (
-      <a
-        className={className}
-        href="#waitlist"
-        onClick={() => cta.choose(role)}
-      >
-        {children}
-      </a>
-    )
   return (
     <Link
       className={className}
@@ -110,13 +85,13 @@ function JoinLink({
   )
 }
 
-function JoinButtons({ cta }: { cta: Cta }) {
+function JoinButtons() {
   return (
     <div className="cta">
-      <JoinLink cta={cta} role="food_lover" className="btn p">
+      <JoinLink role="food_lover" className="btn p">
         Get started
       </JoinLink>
-      <JoinLink cta={cta} role="cook" className="btn g">
+      <JoinLink role="cook" className="btn g">
         Start earning
       </JoinLink>
     </div>
@@ -256,32 +231,16 @@ const SOCIALS = [
   },
 ] as const
 
-export function CinematicHome({
-  mode = 'prelaunch',
-  launchAt = null,
-}: {
-  mode?: HomeMode
-  launchAt?: string | null
-}) {
+export function CinematicHome() {
   return (
     <HungerModeProvider>
-      <HomePage mode={mode} launchAt={launchAt} />
+      <HomePage />
     </HungerModeProvider>
   )
 }
 
-function HomePage({
-  mode,
-  launchAt,
-}: {
-  mode: HomeMode
-  launchAt: string | null
-}) {
+function HomePage() {
   const root = useRef<HTMLDivElement>(null)
-  const prelaunch = mode === 'prelaunch'
-  const [audience, setAudience] = useState<WaitlistAudience>('food_lover')
-  const cta: Cta = { prelaunch, choose: setAudience }
-  const faq = prelaunch ? [PRELAUNCH_FAQ, ...FAQ] : FAQ
   const { hungerMode } = useHungerMode()
 
   // Rebuilt when the theme changes, so the story picks the matching stage colours. The class on
@@ -309,7 +268,7 @@ function HomePage({
   return (
     <div className="f4lh" ref={root}>
       <script dangerouslySetInnerHTML={{ __html: MOTION_GATE }} />
-      <a className="skipk" href={prelaunch ? '#waitlist' : '#join'}>
+      <a className="skipk" href="#join">
         Skip to get started
       </a>
 
@@ -339,7 +298,7 @@ function HomePage({
           <Link className="si" href="/login">
             Sign in
           </Link>
-          <JoinLink cta={cta} role="food_lover" className="p">
+          <JoinLink role="food_lover" className="p">
             Get started
           </JoinLink>
           <MenuButton />
@@ -408,7 +367,7 @@ function HomePage({
                 <p>
                   {HERO_COPY[0]} <span className="long">{HERO_COPY[1]}</span>
                 </p>
-                <JoinButtons cta={cta} />
+                <JoinButtons />
               </div>
               <div className="copy later" id="c1">
                 <span className="pill">Discover</span>
@@ -549,7 +508,7 @@ function HomePage({
               <div className="fin" id="fin">
                 <h2>Find your people around a table.</h2>
                 <p>A more personal way to share good food.</p>
-                <JoinButtons cta={cta} />
+                <JoinButtons />
               </div>
             </div>
           </section>
@@ -566,7 +525,7 @@ function HomePage({
                 <p>
                   {HERO_COPY[0]} <span className="long">{HERO_COPY[1]}</span>
                 </p>
-                <JoinButtons cta={cta} />
+                <JoinButtons />
               </div>
               <div className="steps" id="steps">
                 {STILL_STEPS.map((st) => (
@@ -775,7 +734,7 @@ function HomePage({
               ))}
             </ol>
             <div className="lv-cta">
-              <JoinLink cta={cta} role="food_lover" className="btn p">
+              <JoinLink role="food_lover" className="btn p">
                 Get started
               </JoinLink>
             </div>
@@ -967,7 +926,7 @@ function HomePage({
                 </div>
               </div>
               <div className="er-cta">
-                <JoinLink cta={cta} role="cook" className="btn p">
+                <JoinLink role="cook" className="btn p">
                   Become a cook
                 </JoinLink>
               </div>
@@ -1043,7 +1002,7 @@ function HomePage({
                 </li>
               </ul>
               <div className="cf-cta">
-                <JoinLink cta={cta} role="cook" className="btn p">
+                <JoinLink role="cook" className="btn p">
                   Join as a chef
                 </JoinLink>
               </div>
@@ -1189,7 +1148,7 @@ function HomePage({
               </p>
             </div>
             <div className="faq-list">
-              {faq.map((f) => (
+              {FAQ.map((f) => (
                 <details key={f.q}>
                   <summary>
                     {f.q}
@@ -1202,12 +1161,8 @@ function HomePage({
           </div>
         </section>
 
-        {/* ================= sign-up: the waitlist in pre-launch, sign-up once live ================= */}
-        <section
-          className={cx('xs signup', prelaunch && 'wl')}
-          id={prelaunch ? 'waitlist' : 'join'}
-          aria-labelledby="su-h"
-        >
+        {/* ================= account signup ================= */}
+        <section className="xs signup" id="join" aria-labelledby="su-h">
           <div className="su-float" aria-hidden="true">
             {(
               ['jollof', 'soup', 'suya', 'puff', 'zobo', 'pepper'] as const
@@ -1217,89 +1172,58 @@ function HomePage({
               </span>
             ))}
           </div>
-          {prelaunch ? (
-            <div className="su-wrap wl-grid">
-              <div className="wl-copy">
-                <img
-                  className="su-mark"
-                  src="/logo4lfood11.png"
-                  alt=""
-                  width={84}
-                  height={83}
-                />
-                <h2 id="su-h">Pull up a chair.</h2>
-                <p className="su-lede">
-                  Food4Love is opening soon. Join the waitlist for launch news
-                  and be among the first to find your people around a table.
-                </p>
-                <div className="wl-count">
-                  <LaunchCountdown launchAt={launchAt} />
-                </div>
-                <p className="su-in">
-                  Already a member? <Link href="/login">Sign in</Link>
-                </p>
-              </div>
-              <div className="wl-form">
-                <WaitlistForm
-                  audience={audience}
-                  onAudienceChange={setAudience}
-                />
-              </div>
+          <div className="su-wrap">
+            <img
+              className="su-mark"
+              src="/logo4lfood11.png"
+              alt=""
+              width={84}
+              height={83}
+            />
+            <h2 id="su-h">Pull up a chair.</h2>
+            <p className="su-lede">
+              Join Food4Love and find your people around a table.
+            </p>
+            <div className="su-roles">
+              <Link className="role" href="/signup">
+                <span className="role-img">
+                  <img
+                    src="/homepage/dining-1000.webp"
+                    width={1000}
+                    height={563}
+                    loading="lazy"
+                    alt=""
+                  />
+                </span>
+                <span className="role-txt">
+                  <b>I&apos;m a food lover</b>
+                  <small>Discover cooks, match, chat and book meals.</small>
+                  <em>Join as a food lover →</em>
+                </span>
+              </Link>
+              <Link className="role" href="/signup?role=cook">
+                <span className="role-img">
+                  <img
+                    src="/homepage/cook-jollof-600.webp"
+                    width={600}
+                    height={600}
+                    loading="lazy"
+                    alt=""
+                  />
+                </span>
+                <span className="role-txt">
+                  <b>I&apos;m a cook or chef</b>
+                  <small>
+                    Share your food and take bookings once verified.
+                  </small>
+                  <em>Join as a cook →</em>
+                </span>
+              </Link>
             </div>
-          ) : (
-            <div className="su-wrap">
-              <img
-                className="su-mark"
-                src="/logo4lfood11.png"
-                alt=""
-                width={84}
-                height={83}
-              />
-              <h2 id="su-h">Pull up a chair.</h2>
-              <p className="su-lede">
-                Join Food4Love and find your people around a table.
-              </p>
-              <div className="su-roles">
-                <Link className="role" href="/signup">
-                  <span className="role-img">
-                    <img
-                      src="/homepage/dining-1000.webp"
-                      width={1000}
-                      height={563}
-                      loading="lazy"
-                      alt=""
-                    />
-                  </span>
-                  <span className="role-txt">
-                    <b>I&apos;m a food lover</b>
-                    <small>Discover cooks, match, chat and book meals.</small>
-                    <em>Join as a food lover →</em>
-                  </span>
-                </Link>
-                <Link className="role" href="/signup?role=cook">
-                  <span className="role-img">
-                    <img
-                      src="/homepage/cook-jollof-600.webp"
-                      width={600}
-                      height={600}
-                      loading="lazy"
-                      alt=""
-                    />
-                  </span>
-                  <span className="role-txt">
-                    <b>I&apos;m a cook or chef</b>
-                    <small>
-                      Share your food and take bookings once verified.
-                    </small>
-                    <em>Join as a cook →</em>
-                  </span>
-                </Link>
-              </div>
-              <p className="su-in">
-                Already have an account? <Link href="/login">Sign in</Link>
-              </p>
-            </div>
-          )}
+            <p className="su-in">
+              Already have an account? <Link href="/login">Sign in</Link>
+            </p>
+          </div>
         </section>
       </main>
 
@@ -1327,7 +1251,7 @@ function HomePage({
               Match, chat and plan a meal together.
             </p>
             <div className="xf-cta">
-              <JoinLink cta={cta} role="food_lover" className="btn p">
+              <JoinLink role="food_lover" className="btn p">
                 Get started
               </JoinLink>
               <Link className="btn xf-g" href="/login">
@@ -1346,13 +1270,10 @@ function HomePage({
           </nav>
           <nav aria-label="Join">
             <h3>Get started</h3>
-            <JoinLink cta={cta} role="food_lover">
-              For food lovers
-            </JoinLink>
-            <JoinLink cta={cta} role="cook">
-              For cooks and chefs
-            </JoinLink>
+            <JoinLink role="food_lover">For food lovers</JoinLink>
+            <JoinLink role="cook">For cooks and chefs</JoinLink>
             <Link href="/login">Sign in</Link>
+            <Link href="/waitlist">Join the waitlist</Link>
           </nav>
           <nav aria-label="Legal">
             <h3>Legal</h3>

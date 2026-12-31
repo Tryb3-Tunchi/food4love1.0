@@ -9,9 +9,9 @@
 5. Set `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `WAITLIST_CONFIRMATION_FROM_EMAIL`, `WAITLIST_FROM_EMAIL`, `ACCOUNT_UPDATES_FROM_EMAIL`, and `NEXT_PUBLIC_APP_URL` in the server environment. `NEXT_PUBLIC_APP_URL` must be the public HTTPS address for that environment (production: `https://food4love.app`), not localhost. The sender addresses must use a verified Resend domain. The admin campaign interface uses the signed-in admin session and the `messages:manage` permission; it does not need a `WAITLIST_ADMIN_API_KEY`.
 6. For signup verification, configure Supabase Auth custom SMTP with Resend. Use host `smtp.resend.com`, port `465`, username `resend`, and a Resend API key as the password. Set the sender to a verified Food4Love address such as `Food4Love <auth@food4love.app>`. In Supabase Auth > Email Templates > Confirm signup, set the subject to `Welcome to Food4Love — confirm your email` and paste `email-templates/signup-confirmation.html`. Ensure the production and localhost origins are allowed as Auth redirect URLs for `/auth/callback`.
 
-## 2. Verify the waitlist
+## 2. Verify signup and the optional waitlist
 
-1. Open `/` and confirm the address changes to `/waitlist`; direct `/signup` URLs should also go to `/waitlist`, while `/login` remains available.
+1. Open `/` and confirm **Get started** opens `/signup`. Direct `/signup` links should remain available, existing users can open `/login`, and `/waitlist` should load as a separate optional page.
 2. Submit a new email as a food lover without marketing consent. Confirm one subscriber is stored and `updates_consent` is false.
 3. Confirm a new waitlist row gets a confirmation email even when marketing consent is unchecked. The message confirms the signup but does not subscribe the person to marketing updates.
 4. Submit the same email as a cook with consent. Confirm the existing row is updated, not duplicated, its audience and consent reflect the latest choice, and `consent_at` is recorded.
@@ -37,4 +37,4 @@ Use separate staging accounts and verify both expected behavior and database aut
 - Security: test as a different signed-in user and as anonymous; confirm users cannot read another user's private KYC documents, alter another profile, create unrelated matches/bookings, or read waitlist/campaign tables. Verify payment references and amounts against Paystack server responses rather than trusting client values.
 - Operations: confirm storage limits/policies, payment webhook or verification behavior, account deletion/privacy retention, error reporting, and domain/Auth redirect URLs before production.
 
-Do not use production credentials or real payments for this walkthrough. Keep public account creation closed until staging passes and production RLS/storage policies have been reviewed.
+Do not use production credentials or real payments for this walkthrough. Use staging accounts and complete the walkthrough before enabling production signup traffic.

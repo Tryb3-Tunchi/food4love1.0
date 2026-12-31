@@ -1,7 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { productionForbiddenHere } from '@/lib/env/supabaseGuard'
-import { getLaunchMode } from '@/lib/launchMode'
 
 export async function middleware(request: NextRequest) {
   // A Vercel preview (every pull request gets one) or a local process that points at the PRODUCTION
@@ -18,19 +17,6 @@ export async function middleware(request: NextRequest) {
         },
       },
     )
-  }
-
-  // Pre-launch: sign-up stays closed and goes to the waitlist. The homepage (/) is public and
-  // carries its own waitlist section, so it is no longer redirected.
-  if (
-    getLaunchMode() === 'prelaunch' &&
-    request.nextUrl.pathname.startsWith('/signup')
-  ) {
-    // Keep the query string: campaign links such as /signup?ref=CODE would otherwise
-    // lose their tracking tags in this redirect.
-    const destination = new URL('/waitlist', request.url)
-    destination.search = request.nextUrl.search
-    return NextResponse.redirect(destination)
   }
 
   let supabaseResponse = NextResponse.next({ request })
