@@ -812,7 +812,6 @@ test('the staging template lists names only, is not git-ignored, and the real fi
   const filled = Object.entries(template).filter(([, v]) => v !== '')
   assert.deepEqual(Object.fromEntries(filled), {
     NEXT_PUBLIC_APP_URL: 'http://localhost:5001',
-    FOOD4LOVE_LAUNCH_MODE: 'prelaunch',
     NEXT_PUBLIC_APP_NAME: 'Food4Love (staging)',
     NEXT_PUBLIC_ANALYTICS_ENABLED: 'false',
   })
@@ -926,7 +925,7 @@ test('a preview that holds the production service key cannot build an admin clie
   }
 })
 
-test('the middleware refuses every request first when production is forbidden here', () => {
+test('the middleware blocks forbidden production access without closing public signup', () => {
   const src = read('src/middleware.ts')
   assert.match(src, /productionForbiddenHere\(process\.env\)/)
   assert.ok(
@@ -934,11 +933,7 @@ test('the middleware refuses every request first when production is forbidden he
       src.indexOf('createServerClient('),
     'the check must come before any Supabase client is built',
   )
-  assert.ok(
-    src.indexOf('productionForbiddenHere(process.env)') <
-      src.indexOf("pathname.startsWith('/signup')"),
-    'and before the pre-launch sign-up redirect',
-  )
+  assert.doesNotMatch(src, /pathname\.startsWith\('\/signup'\)/)
   assert.match(src, /status: 503/)
 })
 

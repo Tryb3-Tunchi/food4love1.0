@@ -24,12 +24,20 @@ export function WaitlistLanding({
       <div className="mx-auto w-full max-w-6xl">
         <header className="flex items-center justify-between">
           <Brand href="/waitlist" size="regular" />
-          <Link
-            href="/login"
-            className="rounded-lg px-3 py-2 text-body text-sm font-semibold transition hover:bg-white/70 hover:text-ink"
-          >
-            Already a member? Sign in
-          </Link>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/signup"
+              className="rounded-lg px-3 py-2 text-body text-sm font-semibold transition hover:bg-white/70 hover:text-ink"
+            >
+              Create account
+            </Link>
+            <Link
+              href="/login"
+              className="rounded-lg px-3 py-2 text-body text-sm font-semibold transition hover:bg-white/70 hover:text-ink"
+            >
+              Sign in
+            </Link>
+          </div>
         </header>
 
         <div className="grid items-center gap-12 py-16 lg:grid-cols-[1fr_0.82fr] lg:py-24">

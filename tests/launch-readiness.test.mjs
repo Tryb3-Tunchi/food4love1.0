@@ -3,28 +3,24 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getLaunchMode, getLaunchTimestamp } from '../src/lib/launchMode.ts'
+import { getLaunchTimestamp } from '../src/lib/launchMode.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const read = (path) => readFileSync(join(root, path), 'utf8')
 
-test('launch mode defaults safely to prelaunch and opens live only when configured', () => {
-  assert.equal(getLaunchMode(''), 'prelaunch')
-  assert.equal(getLaunchMode('anything-else'), 'prelaunch')
-  assert.equal(getLaunchMode('LIVE'), 'live')
+test('account signup stays available and the waitlist keeps its own route', () => {
   const middleware = read('src/middleware.ts')
-  assert.match(middleware, /getLaunchMode\(\) === 'prelaunch'/)
-  assert.match(
-    middleware,
-    /request\.nextUrl\.pathname\.startsWith\('\/signup'\)/,
-  )
-  // The homepage is public in pre-launch: only sign-up is sent to the waitlist.
-  assert.doesNotMatch(middleware, /pathname === '\/'/)
+  assert.doesNotMatch(middleware, /getLaunchMode/)
+  assert.doesNotMatch(middleware, /pathname\.startsWith\('\/signup'\)/)
   const page = read('src/app/(marketing)/page.tsx')
-  assert.match(page, /<CinematicHome/)
-  assert.match(page, /getLaunchMode\(\)/)
-  assert.match(page, /getLaunchTimestamp\(\)/)
-  assert.match(read('.env.example'), /FOOD4LOVE_LAUNCH_MODE=prelaunch/)
+  assert.match(page, /return <CinematicHome \/>/)
+  const home = read('src/components/home/CinematicHome.tsx')
+  assert.match(
+    home,
+    /href=\{role === 'cook' \? '\/signup\?role=cook' : '\/signup'\}/,
+  )
+  assert.match(home, /<Link href="\/waitlist">Join the waitlist<\/Link>/)
+  assert.match(read('src/app/(marketing)/waitlist/page.tsx'), /WaitlistLanding/)
 })
 
 test('countdown requires an owner-set absolute timestamp and never invents a date', () => {
@@ -56,11 +52,11 @@ test('live homepage explains actual Food4Love model and preserves the waitlist',
   assert.doesNotMatch(landing, /2,400|4\.9|24 min|verified home chefs/i)
 })
 
-test('pre-launch homepage reuses the waitlist form and countdown and keeps sign-up closed', () => {
+test('homepage starts account signup and keeps waitlist capture on its own page', () => {
   const home = read('src/components/home/CinematicHome.tsx')
-  assert.match(home, /<WaitlistForm/)
-  assert.match(home, /<LaunchCountdown launchAt=\{launchAt\}/)
-  assert.match(home, /id=\{prelaunch \? 'waitlist' : 'join'\}/)
+  assert.doesNotMatch(home, /<WaitlistForm/)
+  assert.doesNotMatch(home, /<LaunchCountdown/)
+  assert.match(home, /id="join"/)
   const form = read('src/components/landing/WaitlistForm.tsx')
   assert.match(form, /fetch\('\/api\/waitlist'/)
   assert.match(
